@@ -73,7 +73,10 @@
       async cadastrar(email, senha) { return chk(await sb.auth.signUp({ email, password: senha, options: { emailRedirectTo: volta } })); },
       async esqueci(email) { chk(await sb.auth.resetPasswordForEmail(email, { redirectTo: volta })); },
       async reenviar(email) { chk(await sb.auth.resend({ type: "signup", email, options: { emailRedirectTo: volta } })); },
-      async novaSenha(senha) { chk(await sb.auth.updateUser({ password: senha })); },
+      // atual: o projeto exige a senha atual para trocar (fora do link de "esqueci a senha")
+      async novaSenha(senha, atual) { chk(await sb.auth.updateUser(atual ? { password: senha, current_password: atual } : { password: senha })); },
+      async conferirSenha(email, senha) { chk(await sb.auth.signInWithPassword({ email, password: senha })); },
+      async meuNome(novo) { return chk(await sb.rpc("atualizar_meu_nome", { novo })); },
       async sair() { await sb.auth.signOut(); location.href = volta; },
       async listar(tab, o = {}) {
         // pagina de 1000 em 1000 (limite do servidor) ate acabar ou chegar no limite pedido
@@ -284,7 +287,8 @@
     S.gerente = ["gerente", "admin"].includes(S.perfil.papel);
     S.especialista = !S.gerente || !!S.perfil.nome_deep;
     $("#topo").hidden = false;
-    $("#btn-gravacao").hidden = !S.especialista;
+    $("#topo-nome").textContent = S.perfil.nome;
+    $("#btn-conta").hidden = false;
     montarAbas();
     let inicial = S.gerente ? "time" : "inicio";
     try { const t = localStorage.getItem("tela"); if (t && telas[t] && permitido(t)) inicial = t; } catch (e) { /* sem storage */ }
@@ -293,7 +297,7 @@
   }
 
   function telaErroGeral(txt) {
-    $("#topo").hidden = false; $("#abas").hidden = true; $("#btn-gravacao").hidden = true;
+    $("#topo").hidden = false; $("#abas").hidden = true; $("#btn-conta").hidden = true;
     conteudo().innerHTML = '<div class="cartao"><p>' + esc(txt) + '</p><div class="acoes"><button class="btn secundario" id="b-sair2">Sair</button></div></div>';
     $("#b-sair2").addEventListener("click", () => api.sair());
   }
@@ -302,6 +306,7 @@
   const ABAS_GER = [["time", "Time"], ["pessoas", "Pessoas e convites"], ["ponte", "Atualizações"]];
   function permitido(t) {
     if (t === "gravacao") return S.especialista;
+    if (t === "conta") return !!S.perfil;
     if (ABAS_ESP.some(([k]) => k === t)) return S.especialista;
     if (ABAS_GER.some(([k]) => k === t) || t === "pessoa") return S.gerente;
     return false;
@@ -333,7 +338,7 @@
     S.tela = tela;
     const gen = ++S.gen;
     $$("#abas [data-aba]").forEach((b) => b.setAttribute("aria-current", b.dataset.aba === tela || (tela === "pessoa" && b.dataset.aba === "time") ? "page" : "false"));
-    if (tela !== "pessoa" && tela !== "gravacao") { try { localStorage.setItem("tela", tela); } catch (e) { /* ok */ } }
+    if (!["pessoa", "gravacao", "conta"].includes(tela)) { try { localStorage.setItem("tela", tela); } catch (e) { /* ok */ } }
     conteudo().innerHTML = '<p class="carregando">Carregando…</p>';
     window.scrollTo(0, 0);
     const vivo = () => gen === S.gen;
@@ -851,6 +856,55 @@
     });
   };
 
+  // --- Minha conta: nome que aparece no app e senha ---
+  telas.conta = async () => {
+    const p = S.perfil;
+    const papelTxt = { especialista: "Especialista", gerente: "Gerente", admin: "Administração" };
+    conteudo().innerHTML =
+      '<div class="secao"><h1>Minha conta</h1><p class="nota">' + esc(p.email) + " · " + esc(papelTxt[p.papel] || p.papel) + "</p></div>" +
+      '<form class="cartao secao" id="f-nome" novalidate><h2 style="margin-bottom:12px">Nome que aparece no app</h2><div class="campos">' +
+      '<div class="campo largo"><label for="c-meu-nome">Nome</label><input id="c-meu-nome" maxlength="80" autocomplete="name" value="' + esc(p.nome) + '"><small>Aparece no topo do app, para a gestão e nas notas que o app grava no Deep.</small></div>' +
+      '</div><div class="acoes"><button class="btn" type="submit">Salvar nome</button></div><div id="c-nome-msg"></div></form>' +
+      '<form class="cartao secao" id="f-minha-senha" novalidate><h2 style="margin-bottom:12px">Trocar senha</h2><div class="campos">' +
+      '<div class="campo largo"><label for="c-atual">Senha atual</label><input id="c-atual" type="password" autocomplete="current-password"></div>' +
+      '<div class="campo"><label for="c-nova">Senha nova</label><input id="c-nova" type="password" autocomplete="new-password"><small>Pelo menos 8 caracteres, com letras e números.</small></div>' +
+      '<div class="campo"><label for="c-nova2">Repita a senha nova</label><input id="c-nova2" type="password" autocomplete="new-password"></div>' +
+      '</div><div class="acoes"><button class="btn" type="submit">Trocar senha</button></div><div id="c-senha-msg"></div></form>' +
+      '<div class="secao"><button class="btn secundario" id="c-sair" type="button">Sair do app</button></div>';
+    $("#c-sair").addEventListener("click", () => api.sair());
+    $("#f-nome").addEventListener("submit", async (ev) => {
+      ev.preventDefault();
+      const box = $("#c-nome-msg"), novo = $("#c-meu-nome").value.replace(/\s+/g, " ").trim();
+      if (novo.length < 2) return msgEm(box, "erro", "Escreva o seu nome.");
+      if (novo === p.nome) return msgEm(box, "info", "O nome já está assim.");
+      await ocupado($("#f-nome .btn"), async () => {
+        try {
+          const salvo = await api.meuNome(novo);
+          S.perfil.nome = salvo || novo;
+          $("#topo-nome").textContent = S.perfil.nome;
+          msgEm(box, "ok", "Nome salvo.");
+        } catch (e) { msgEm(box, "erro", esc(/NOME_INVALIDO/.test(e.message || "") ? "O nome precisa ter entre 2 e 80 caracteres." : traduzErro(e))); }
+      });
+    });
+    $("#f-minha-senha").addEventListener("submit", async (ev) => {
+      ev.preventDefault();
+      const box = $("#c-senha-msg"), atual = $("#c-atual").value, nova = $("#c-nova").value;
+      if (!atual) return msgEm(box, "erro", "Digite a senha atual.");
+      if (senhaFraca(nova)) return msgEm(box, "erro", "A senha nova precisa ter pelo menos 8 caracteres, com letras e números.");
+      if (nova !== $("#c-nova2").value) return msgEm(box, "erro", "As duas senhas novas não são iguais.");
+      if (nova === atual) return msgEm(box, "erro", "A senha nova precisa ser diferente da atual.");
+      await ocupado($("#f-minha-senha .btn"), async () => {
+        try { await api.conferirSenha(p.email, atual); }
+        catch (e) { return msgEm(box, "erro", /invalid login/i.test(e.message || "") ? "A senha atual está errada." : esc(traduzErro(e))); }
+        try {
+          await api.novaSenha(nova, atual);
+          $("#f-minha-senha").reset();
+          msgEm(box, "ok", "Senha trocada. Use a nova na próxima vez que entrar.");
+        } catch (e) { msgEm(box, "erro", esc(traduzErro(e))); }
+      });
+    });
+  };
+
   telas.ponte = async (vivo) => {
     const [sinc, reun, relErr, relPend, perfis] = await Promise.all([
       api.listar("sincronizacoes", { ordem: ["rodou_em", "desc"], limite: 60 }),
@@ -902,7 +956,7 @@
     else api = criarApiReal();
 
     $("#btn-sair").addEventListener("click", () => api.sair());
-    $("#btn-gravacao").addEventListener("click", () => ir("gravacao"));
+    $("#btn-conta").addEventListener("click", () => ir("conta"));
 
     api.onAuth((ev) => {
       if (ev === "PASSWORD_RECOVERY") { S.recuperando = true; telaNovaSenha(); }

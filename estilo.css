@@ -54,7 +54,8 @@ button, input, select, textarea { font: inherit; color: inherit; }
   padding: 10px 16px; padding-top: calc(10px + env(safe-area-inset-top));
   background: #1f4e79; color: #fff;
 }
-.topo-marca { display: flex; flex-direction: column; margin-right: auto; }
+.topo-marca { display: flex; flex-direction: column; margin-right: auto; min-width: 0; }
+.topo-titulo { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .topo-sobre { font-size: 10px; letter-spacing: .12em; opacity: .75; }
 .topo-titulo { font-weight: 700; font-size: 17px; }
 .btn-gravacao {

@@ -91,6 +91,8 @@
     async sessao() { return { user: { id: eu.user_id, email: eu.email } }; },
     onAuth() {},
     async entrar() {}, async cadastrar() {}, async esqueci() {}, async reenviar() {}, async novaSenha() {},
+    async conferirSenha(email, senha) { if (senha !== "demo1234") throw new Error("Invalid login credentials"); },
+    async meuNome(novo) { eu.nome = novo; return espera(novo); },
     async sair() { location.href = location.pathname; },
     async listar(tab, o = {}) {
       let rows = (T[tab] || []).filter((r) => visivel(tab, r));
