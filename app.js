@@ -806,6 +806,8 @@
           '<div class="item-linha">Deep: ' + (x.nome_deep ? esc(x.nome_deep) : "<i>não ligado</i>") + " · Planilha: " + (x.nome_planilha ? esc(x.nome_planilha) : "<i>não ligado</i>") + " · Pasta: " + (x.pasta_drive_id ? "ligada" : "<i>não ligada</i>") + "</div>" +
           '</div><div class="item-lado">' + sit +
           '<button class="btn pequeno secundario" data-editar="' + esc(x.email) + '">Editar</button>' +
+          (!x.conta && x.liberado ? '<button class="btn pequeno" data-convite="' + esc(x.email) + '">Enviar convite</button>' +
+            '<button class="btn pequeno secundario" data-copiar-convite="' + esc(x.email) + '">Copiar convite</button>' : "") +
           (!x.conta ? '<button class="btn pequeno ' + (x.liberado ? "perigo" : "") + '" data-liberar="' + esc(x.email) + '" data-valor="' + (x.liberado ? "0" : "1") + '">' + (x.liberado ? "Travar acesso" : "Liberar acesso") + "</button>" : "") +
           (x.conta && !eu ? '<button class="btn pequeno ' + (x.conta.ativo ? "perigo" : "secundario") + '" data-ativo="' + esc(x.conta.user_id) + '" data-valor="' + (x.conta.ativo ? "0" : "1") + '">' + (x.conta.ativo ? "Desativar" : "Reativar") + "</button>" : "") +
           "</div></li>";
@@ -828,11 +830,36 @@
       $("#c-titulo").textContent = "Editar " + (x.nome || x.email); $("#c-limpar").hidden = false; $("#c-lib-campo").hidden = true; msgEm(box, "", "");
       form.scrollIntoView({ behavior: "smooth", block: "start" });
     }));
+    // convite pronto: link que ja abre "Criar minha conta" com o e-mail preenchido
+    const convite = (x) => {
+      const link = linkApp + "?cadastro=" + encodeURIComponent(x.email);
+      const assunto = "Seu acesso ao App do Time Online - Laje de Pedra";
+      const corpo = "Olá, " + primeiroNome(x.nome) + "!\n\n" +
+        "Seu acesso ao App do Time Online da Laje de Pedra foi liberado.\n\n" +
+        "1. Abra este link (no celular ou no computador):\n" + link + "\n\n" +
+        "2. Confira o seu e-mail (" + x.email + ") e crie a sua senha: pelo menos 8 caracteres, com letras e números.\n\n" +
+        "3. Vai chegar um e-mail \"Confirme seu e-mail - App do Time Online\" (olhe também no spam). Clique no botão dele.\n\n" +
+        "Pronto: depois é só entrar com o seu e-mail e a sua senha. No celular, dá para adicionar o app à tela inicial pelo menu do navegador.\n\n" +
+        "Qualquer dúvida, me chame.";
+      return { assunto, corpo, link };
+    };
+    $$("[data-convite]").forEach((b) => b.addEventListener("click", () => {
+      const x = pessoas.find((k) => k.email === b.dataset.convite), c = convite(x);
+      // abre o Gmail ja com o e-mail pronto (a gestao confere e clica em Enviar)
+      window.open("https://mail.google.com/mail/?view=cm&fs=1&to=" + encodeURIComponent(x.email) +
+        "&su=" + encodeURIComponent(c.assunto) + "&body=" + encodeURIComponent(c.corpo), "_blank", "noopener");
+    }));
+    $$("[data-copiar-convite]").forEach((b) => b.addEventListener("click", async () => {
+      const x = pessoas.find((k) => k.email === b.dataset.copiarConvite), c = convite(x);
+      const texto = c.assunto + "\n\n" + c.corpo;
+      try { await navigator.clipboard.writeText(texto); aviso("Convite copiado. Cole no e-mail ou no WhatsApp da pessoa."); }
+      catch (e) { prompt("Copie o convite:", texto); }
+    }));
     $$("[data-liberar]").forEach((b) => b.addEventListener("click", async () => {
       const liberar = b.dataset.valor === "1";
       if (liberar && !confirm("Liberar o acesso? Com o link do app, a pessoa já consegue criar a conta com este e-mail.")) return;
       await ocupado(b, async () => {
-        try { await api.atualizar("convites", { email: b.dataset.liberar }, { liberado: liberar }); aviso(liberar ? "Acesso liberado. Agora mande o link do app para a pessoa." : "Acesso travado."); ir("pessoas"); }
+        try { await api.atualizar("convites", { email: b.dataset.liberar }, { liberado: liberar }); aviso(liberar ? "Acesso liberado. Agora clique em \"Enviar convite\"." : "Acesso travado."); ir("pessoas"); }
         catch (e) { aviso(traduzErro(e)); }
       });
     }));
@@ -992,6 +1019,15 @@
       return telaEntrada(/expired|invalid/i.test(erroLink) ? "esqueci" : "entrar", ["erro", esc(traduzErro(erroLink.replace(/\+/g, " ")))]);
     }
     if (S.recuperando && s) return telaNovaSenha();
+    const emailConvite = (q.get("cadastro") || "").trim().toLowerCase();
+    if (emailConvite) history.replaceState(null, "", location.pathname);
+    if (!s && emailConvite) {
+      // link do convite: abre direto o "Criar minha conta" com o e-mail preenchido
+      telaEntrada("cadastrar", ["info", "Bem-vindo(a)! Confira o seu e-mail e crie a sua senha."]);
+      $("#e-email").value = emailConvite;
+      $("#e-senha").focus();
+      return;
+    }
     if (!s) return telaEntrada();
     if (tipoLink === "signup" || tipoLink === "email_change") aviso(tipoLink === "signup" ? "E-mail confirmado. Bem-vindo(a)!" : "E-mail trocado.");
     await carregarPerfil();
