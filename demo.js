@@ -85,6 +85,7 @@
   };
   const espera = (v) => new Promise((ok) => setTimeout(() => ok(JSON.parse(JSON.stringify(v))), 120));
   let seq = 100;
+  const fotosDemo = {};
 
   window.API_DEMO = {
     demo: p,
@@ -93,6 +94,9 @@
     async entrar() {}, async cadastrar() {}, async esqueci() {}, async reenviar() {}, async novaSenha() {},
     async conferirSenha(email, senha) { if (senha !== "demo1234") throw new Error("Invalid login credentials"); },
     async meuNome(novo) { eu.nome = novo; return espera(novo); },
+    async enviarFoto(userId, blob) { fotosDemo[userId] = URL.createObjectURL(blob); eu.foto_em = new Date().toISOString(); return espera(eu.foto_em); },
+    async removerFoto(userId) { delete fotosDemo[userId]; eu.foto_em = null; return espera(null); },
+    async urlsFotos(ids) { const o = {}; ids.forEach((i) => { if (fotosDemo[i]) o[i] = fotosDemo[i]; }); return espera(o); },
     async sair() { location.href = location.pathname; },
     async listar(tab, o = {}) {
       let rows = (T[tab] || []).filter((r) => visivel(tab, r));

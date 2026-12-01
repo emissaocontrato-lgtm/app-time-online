@@ -33,6 +33,13 @@
     .replace(/[\s\u200B-\u200D\u2060\uFEFF]/g, "").toLowerCase();
   // atributos para o teclado do celular nao mexer no que foi digitado
   const SEM_CORRETOR = ' autocapitalize="none" autocorrect="off" spellcheck="false"';
+  const iniciais = (n) => String(n || "?").trim().split(/\s+/).filter(Boolean).slice(0, 2).map((x) => x[0].toUpperCase()).join("") || "?";
+  // foto redonda da pessoa (ou as iniciais, se ainda nao tiver foto)
+  function avatarHtml(nome, url, tam) {
+    const est = 'style="width:' + tam + "px;height:" + tam + "px;font-size:" + Math.round(tam * 0.4) + 'px"';
+    return url ? '<img class="avatar" src="' + esc(url) + '" alt="" ' + est + ">"
+      : '<span class="avatar avatar-ini" ' + est + ">" + esc(iniciais(nome)) + "</span>";
+  }
   const primeiroNome = (n) => String(n || "").trim().split(/\s+/)[0];
   const soDigitos = (s) => String(s || "").replace(/\D/g, "");
 
@@ -83,6 +90,21 @@
       async novaSenha(senha, atual) { chk(await sb.auth.updateUser(atual ? { password: senha, current_password: atual } : { password: senha })); },
       async conferirSenha(email, senha) { chk(await sb.auth.signInWithPassword({ email, password: senha })); },
       async meuNome(novo) { return chk(await sb.rpc("atualizar_meu_nome", { novo })); },
+      async enviarFoto(userId, blob) {
+        chk(await sb.storage.from("fotos").upload(userId + ".jpg", blob, { upsert: true, contentType: "image/jpeg", cacheControl: "60" }));
+        return chk(await sb.rpc("atualizar_minha_foto", { tem: true }));
+      },
+      async removerFoto(userId) {
+        chk(await sb.storage.from("fotos").remove([userId + ".jpg"]));
+        return chk(await sb.rpc("atualizar_minha_foto", { tem: false }));
+      },
+      async urlsFotos(ids) {
+        if (!ids.length) return {};
+        const r = chk(await sb.storage.from("fotos").createSignedUrls(ids.map((i) => i + ".jpg"), 3600));
+        const out = {};
+        r.forEach((x, k) => { if (x && x.signedUrl) out[ids[k]] = x.signedUrl; });
+        return out;
+      },
       async sair() { await sb.auth.signOut(); location.href = volta; },
       async listar(tab, o = {}) {
         // pagina de 1000 em 1000 (limite do servidor) ate acabar ou chegar no limite pedido
@@ -302,11 +324,22 @@
     $("#topo").hidden = false;
     $("#topo-nome").textContent = S.perfil.nome;
     $("#btn-conta").hidden = false;
+    atualizarFotoTopo();
     montarAbas();
     let inicial = S.gerente ? "time" : "inicio";
     try { const t = localStorage.getItem("tela"); if (t && telas[t] && permitido(t)) inicial = t; } catch (e) { /* sem storage */ }
     ir(inicial);
     if (S.especialista) contarFaltaQualificar();
+  }
+
+  async function fotosDe(pessoas) {
+    const ids = pessoas.filter((x) => x && x.user_id && x.foto_em).map((x) => x.user_id);
+    try { return await api.urlsFotos(ids); } catch (e) { return {}; }
+  }
+  async function atualizarFotoTopo() {
+    const urls = await fotosDe([S.perfil]);
+    S.fotoUrl = urls[S.perfil.user_id] || null;
+    $("#btn-conta").innerHTML = avatarHtml(S.perfil.nome, S.fotoUrl, 34) + "<span>Minha conta</span>";
   }
 
   function telaErroGeral(txt) {
@@ -724,6 +757,8 @@
     const ultima = sinc[0];
     const totalPend = time.reduce((s, x) => s + (pendPor[x.nome_deep] || 0), 0);
     const totalErros = Object.values(errosPor).reduce((a, b) => a + b, 0);
+    const fotos = await fotosDe(time);
+    if (!vivo()) return;
 
     conteudo().innerHTML =
       '<div class="secao"><div class="secao-topo"><h1>Time Online</h1>' +
@@ -741,7 +776,7 @@
       (time.length ? time.map((x) => {
         const d = desPor[x.nome_deep] || {};
         const pq = pendPor[x.nome_deep] || 0, er = errosPor[x.user_id] || 0;
-        return '<tr class="clicavel" data-pessoa="' + esc(x.chave || x.user_id) + '"><td><b>' + esc(x.nome) + "</b>" +
+        return '<tr class="clicavel" data-pessoa="' + esc(x.chave || x.user_id) + '"><td><span class="pessoa-nome">' + avatarHtml(x.nome, fotos[x.user_id], 30) + "<b>" + esc(x.nome) + "</b></span>" +
           (x.semConta ? ' <span class="etiqueta neutra">sem conta</span>' : "") + "</td>" +
           '<td class="num' + (pq ? " alerta-num" : "") + '">' + (x.nome_deep ? fmtNum(pq) : "—") + "</td>" +
           '<td class="num">' + v(d.leads) + '</td><td class="num">' + v(d.qualificados) + '</td><td class="num">' + v(d.reunioes_deep) + "</td>" +
@@ -771,11 +806,13 @@
       soConvite ? semApp() : api.listar("gravacoes", { igual: { user_id: userId }, ordem: ["criado_em", "desc"], limite: 50 }),
     ]);
     if (!vivo()) return;
+    const fotoX = (await fotosDe([x]))[x.user_id];
+    if (!vivo()) return;
     const secao = (titulo, n, corpo) => '<details class="secao cartao"' + (n ? " open" : "") + '><summary style="cursor:pointer"><h2 style="display:inline">' + titulo + '</h2> <span class="etiqueta neutra">' + fmtNum(n) + "</span></summary><div style=\"margin-top:12px\">" + corpo + "</div></details>";
     conteudo().innerHTML =
       '<div class="secao"><button class="link" data-ir="time">← Voltar para o time</button></div>' +
-      '<div class="secao"><h1>' + esc(x.nome) + '</h1><p class="nota">' + esc(x.email) + (x.nome_deep ? " · no Deep: " + esc(x.nome_deep) : " · sem nome do Deep ligado") +
-      (soConvite ? " · ainda sem conta no app (" + (x.liberado ? "acesso liberado" : "acesso travado") + ")" : "") + "</p></div>" +
+      '<div class="secao ficha-topo">' + avatarHtml(x.nome, fotoX, 72) + '<div><h1>' + esc(x.nome) + '</h1><p class="nota">' + esc(x.email) + (x.nome_deep ? " · no Deep: " + esc(x.nome_deep) : " · sem nome do Deep ligado") +
+      (soConvite ? " · ainda sem conta no app (" + (x.liberado ? "acesso liberado" : "acesso travado") + ")" : "") + "</p></div></div>" +
       '<div class="secao"><h2 style="margin-bottom:10px">Números de ' + nomeMes(mes) + "</h2>" + (x.nome_deep ? numerosDesempenho(des[0] && des[0].dados) : '<div class="vazio">Sem nome do Deep ligado: ajuste em Pessoas e convites.</div>') + "</div>" +
       secao("Falta qualificar", pend.length, pend.length ? listaPendencias(pend) : '<div class="vazio">Nada pendente.</div>') +
       secao("Reuniões lançadas no app", reun.length, reun.length ? '<ul class="lista">' + reun.map((r) => itemReuniao(r, false)).join("") + "</ul>" : '<div class="vazio">Nenhuma reunião lançada pelo app.</div>') +
@@ -918,12 +955,37 @@
     });
   };
 
+  // foto do celular (varios MB) vira um jpg quadrado pequeno antes de subir
+  async function reduzirFoto(arquivo, lado) {
+    let img;
+    try { img = await createImageBitmap(arquivo, { imageOrientation: "from-image" }); }
+    catch (e) {
+      img = await new Promise((ok, falha) => {
+        const i = new Image();
+        i.onload = () => ok(i);
+        i.onerror = () => falha(new Error("Não consegui carregar a imagem"));
+        i.src = URL.createObjectURL(arquivo);
+      });
+    }
+    const w = img.width, h = img.height, q = Math.min(w, h);
+    const c = document.createElement("canvas");
+    c.width = lado; c.height = lado;
+    c.getContext("2d").drawImage(img, (w - q) / 2, (h - q) / 2, q, q, 0, 0, lado, lado);
+    return new Promise((ok, falha) => c.toBlob((b) => (b ? ok(b) : falha(new Error("Não consegui carregar a imagem"))), "image/jpeg", 0.85));
+  }
+
   // --- Minha conta: nome que aparece no app e senha ---
   telas.conta = async () => {
     const p = S.perfil;
     const papelTxt = { especialista: "Especialista", gerente: "Gerente", admin: "Administração" };
     conteudo().innerHTML =
       '<div class="secao"><h1>Minha conta</h1><p class="nota">' + esc(p.email) + " · " + esc(papelTxt[p.papel] || p.papel) + "</p></div>" +
+      '<div class="cartao secao"><h2 style="margin-bottom:12px">Sua foto</h2><div class="foto-linha">' +
+      '<div id="c-foto-ver">' + avatarHtml(p.nome, S.fotoUrl, 96) + "</div>" +
+      '<div class="acoes" style="margin-top:0"><label class="btn" for="c-foto-arq" style="cursor:pointer">' + (S.fotoUrl ? "Trocar foto" : "Escolher foto") + "</label>" +
+      '<input id="c-foto-arq" type="file" accept="image/*" hidden>' +
+      (S.fotoUrl ? '<button class="btn secundario" type="button" id="c-foto-tirar">Remover</button>' : "") + "</div></div>" +
+      '<p class="nota">Aparece no topo do app e para a gestão. A foto é recortada em quadrado automaticamente.</p><div id="c-foto-msg"></div></div>' +
       '<form class="cartao secao" id="f-nome" novalidate><h2 style="margin-bottom:12px">Nome que aparece no app</h2><div class="campos">' +
       '<div class="campo largo"><label for="c-meu-nome">Nome</label><input id="c-meu-nome" maxlength="80" autocomplete="name" value="' + esc(p.nome) + '"><small>Aparece no topo do app, para a gestão e nas notas que o app grava no Deep.</small></div>' +
       '</div><div class="acoes"><button class="btn" type="submit">Salvar nome</button></div><div id="c-nome-msg"></div></form>' +
@@ -934,6 +996,26 @@
       '</div><div class="acoes"><button class="btn" type="submit">Trocar senha</button></div><div id="c-senha-msg"></div></form>' +
       '<div class="secao"><button class="btn secundario" id="c-sair" type="button">Sair do app</button></div>';
     $("#c-sair").addEventListener("click", () => api.sair());
+    const fotoMsg = $("#c-foto-msg");
+    $("#c-foto-arq").addEventListener("change", async (ev) => {
+      const f = ev.target.files[0];
+      if (!f) return;
+      if (!/^image\//.test(f.type) && !/\.(jpe?g|png|webp|heic|heif)$/i.test(f.name)) return msgEm(fotoMsg, "erro", "Escolha uma imagem (foto).");
+      msgEm(fotoMsg, "info", "Enviando a foto…");
+      try {
+        const blob = await reduzirFoto(f, 256);
+        p.foto_em = await api.enviarFoto(p.user_id, blob);
+        await atualizarFotoTopo();
+        ir("conta");
+        aviso("Foto salva.");
+      } catch (e) { msgEm(fotoMsg, "erro", esc(/decode|carregar a imagem/i.test(e.message || "") ? "Não consegui abrir essa imagem. Tente outra foto (JPG ou PNG)." : traduzErro(e))); }
+    });
+    const tirar = $("#c-foto-tirar");
+    if (tirar) tirar.addEventListener("click", async () => {
+      if (!confirm("Remover a sua foto?")) return;
+      try { await api.removerFoto(p.user_id); p.foto_em = null; await atualizarFotoTopo(); ir("conta"); aviso("Foto removida."); }
+      catch (e) { msgEm(fotoMsg, "erro", esc(traduzErro(e))); }
+    });
     $("#f-nome").addEventListener("submit", async (ev) => {
       ev.preventDefault();
       const box = $("#c-nome-msg"), novo = $("#c-meu-nome").value.replace(/\s+/g, " ").trim();
@@ -944,6 +1026,7 @@
           const salvo = await api.meuNome(novo);
           S.perfil.nome = salvo || novo;
           $("#topo-nome").textContent = S.perfil.nome;
+          atualizarFotoTopo();
           msgEm(box, "ok", "Nome salvo.");
         } catch (e) { msgEm(box, "erro", esc(/NOME_INVALIDO/.test(e.message || "") ? "O nome precisa ter entre 2 e 80 caracteres." : traduzErro(e))); }
       });

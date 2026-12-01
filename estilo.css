@@ -187,7 +187,7 @@ tbody tr.clicavel:hover { background: var(--marca-claro); }
 .demo-faixa { background: var(--alerta-fundo); color: var(--alerta); text-align: center; font-size: 13px; padding: 6px 12px; font-weight: 600; }
 
 @media (max-width: 560px) {
-  .btn-topo span { display: none; }
+  .btn-topo span:not(.avatar) { display: none; }
   .btn-topo { padding: 9px; }
   .topo-aguia { width: 48px; height: 48px; }
   .topo-titulo { font-size: 17px; }
@@ -197,3 +197,13 @@ tbody tr.clicavel:hover { background: var(--marca-claro); }
 
 .mostrar-senha { display: flex; gap: 8px; align-items: center; font-size: 14px; color: var(--suave); cursor: pointer; }
 .mostrar-senha input { width: auto; min-height: 0; }
+
+/* ---------- fotos de perfil ---------- */
+.avatar { border-radius: 50%; object-fit: cover; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; vertical-align: middle; }
+.avatar-ini { background: var(--marca-claro); color: var(--marca); font-weight: 700; letter-spacing: .02em; }
+.btn-conta { padding: 4px 14px 4px 4px; }
+.btn-conta .avatar-ini { background: #1f4e79; color: #fff; }
+.pessoa-nome { display: inline-flex; align-items: center; gap: 10px; }
+.ficha-topo { display: flex; align-items: center; gap: 16px; }
+.foto-linha { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; }
+@media (max-width: 560px) { .btn-conta { padding: 3px; } }
