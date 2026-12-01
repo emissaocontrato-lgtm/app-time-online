@@ -1,0 +1,122 @@
+// Modo demonstracao (?demo=especialista ou ?demo=gerente): dados de mentira em
+// memoria, para testar as telas sem conta e sem gravar nada no banco.
+// Imita as regras do banco: especialista so ve o que e dele.
+(function () {
+  const p = new URLSearchParams(location.search).get("demo");
+  if (!p) return;
+
+  const hoje = new Date();
+  const d = (dias) => {
+    const x = new Date(hoje); x.setDate(x.getDate() - dias);
+    return x.getFullYear() + "-" + String(x.getMonth() + 1).padStart(2, "0") + "-" + String(x.getDate()).padStart(2, "0");
+  };
+  const agora = (min) => new Date(Date.now() - min * 60000).toISOString();
+  const mes = d(0).slice(0, 7);
+
+  const perfis = [
+    { user_id: "u-ana", email: "ana@exemplo.test", nome: "Especialista Ana", nome_planilha: "ANA", nome_deep: "Especialista Ana", pasta_drive_id: "pasta-ana", papel: "especialista", ativo: true },
+    { user_id: "u-bia", email: "bia@exemplo.test", nome: "Especialista Bia", nome_planilha: "BIA", nome_deep: "Especialista Bia", pasta_drive_id: "pasta-bia", papel: "especialista", ativo: true },
+    { user_id: "u-caio", email: "caio@exemplo.test", nome: "Especialista Caio", nome_planilha: "CAIO", nome_deep: "Especialista Caio", pasta_drive_id: null, papel: "especialista", ativo: true },
+    { user_id: "u-duda", email: "duda@exemplo.test", nome: "Especialista Duda", nome_planilha: "DUDA", nome_deep: "Especialista Duda", pasta_drive_id: "pasta-duda", papel: "especialista", ativo: true },
+    { user_id: "u-eva", email: "eva@exemplo.test", nome: "Especialista Eva", nome_planilha: "EVA", nome_deep: "Especialista Eva", pasta_drive_id: "pasta-eva", papel: "especialista", ativo: true },
+    { user_id: "u-gerente", email: "gerente@exemplo.test", nome: "Gerente Online", nome_planilha: null, nome_deep: null, pasta_drive_id: null, papel: "gerente", ativo: true },
+  ];
+  const eu = p === "gerente" ? perfis[5] : perfis[0];
+
+  const nomesLeads = ["Ana Souza", "Bruno Lima", "Carla Mendes", "Diego Rocha", "Elisa Prado", "Fabio Nunes", "Gabriela Reis", "Henrique Alves", "Isabela Costa", "Joao Pedro Martins", "Karen Duarte", "Leonardo Pires"];
+  const etapas = ["Primeiro contato", "Em atendimento", "Reunião agendada", "Reunião realizada"];
+  let pid = 1;
+  const pendencias = [];
+  const qtd = { "Especialista Ana": 7, "Especialista Bia": 3, "Especialista Caio": 12, "Especialista Duda": 0, "Especialista Eva": 5 };
+  Object.entries(qtd).forEach(([resp, n], k) => {
+    for (let i = 0; i < n; i++) {
+      pendencias.push({
+        id: pid++, responsavel: resp, deep_lead_id: String(900000 + pid),
+        nome_lead: nomesLeads[(i + k * 3) % nomesLeads.length],
+        telefone: "(51) 9" + String(81000000 + pid * 7919).slice(0, 4) + "-" + String(1000 + pid * 37).slice(-4),
+        entrada: d(2 + i * 3), etapa: etapas[(i + k) % etapas.length], foto_em: agora(42),
+      });
+    }
+  });
+
+  const desempenho = [
+    ["Especialista Ana", 58, 44, 9, 6, 410, 5, 1, 1850000],
+    ["Especialista Bia", 47, 41, 7, 3, 150, 4, 0, 0],
+    ["Especialista Caio", 52, 30, 6, 2, 95, 0, 1, 920000],
+    ["Especialista Duda", 61, 61, 11, 8, 520, 9, 2, 3100000],
+    ["Especialista Eva", 39, 31, 4, 1, 60, 2, 0, 0],
+  ].map(([resp, leads, qual, reu, ant, min, grav, vendas, vgv]) => ({
+    responsavel: resp, periodo: mes, foto_em: agora(42),
+    dados: { leads, qualificados: qual, reunioes_deep: reu, reunioes_antigos: ant, minutos_antigos: min, gravacoes: grav, vendas, vgv },
+  }));
+
+  const reunioes_anteriores = [
+    { id: "r1", user_id: "u-ana", nome_lead: "Roberto Farias", data_entrada_lead: "2025-08-14", data_reuniao: d(1), duracao_min: 45, status: "pendente", criado_em: agora(30) },
+    { id: "r2", user_id: "u-ana", nome_lead: "Patricia Gomes", data_entrada_lead: "2025-11-02", data_reuniao: d(4), duracao_min: 30, status: "enviado", linha_planilha: 1412, enviado_em: agora(3000), criado_em: agora(3100) },
+    { id: "r3", user_id: "u-duda", nome_lead: "Sergio Antunes", data_entrada_lead: "2026-02-20", data_reuniao: d(2), duracao_min: 60, status: "enviado", linha_planilha: 1415, enviado_em: agora(1500), criado_em: agora(1600) },
+    { id: "r4", user_id: "u-caio", nome_lead: "Marta Ribeiro", data_entrada_lead: "2026-05-11", data_reuniao: d(3), duracao_min: 25, status: "erro", erro: "Planilha sem permissao de escrita", criado_em: agora(2000) },
+  ];
+  const relatorios_reuniao = [
+    { id: "f1", user_id: "u-ana", nome_lead: "Lucas Ferreira", telefone_lead: "(11) 99876-5432", email_lead: "", data_reuniao: d(0), resultado: "interessado", proximo_passo: "Mandar simulação do bloco B até sexta", feedback: "Casal de SP, vem pra Gramado em janeiro. Gostou das unidades com vista pro vale, pediu simulação com entrada de 20%.", status: "pendente", criado_em: agora(20) },
+    { id: "f2", user_id: "u-ana", nome_lead: "Renata Campos", telefone_lead: "(51) 98765-1234", email_lead: "renata@exemplo.test", data_reuniao: d(2), resultado: "follow_up", proximo_passo: "Ligar dia 10", feedback: "Quer conversar com o marido antes. Achou o valor dentro do esperado.", status: "enviado", deep_note_id: "n-123", enviado_em: agora(2500), criado_em: agora(2600) },
+    { id: "f3", user_id: "u-bia", nome_lead: "Paulo Henrique", telefone_lead: "(41) 99999-0000", email_lead: "", data_reuniao: d(1), resultado: "sem_interesse", proximo_passo: "", feedback: "Procurava apartamento para morar, não fração. Encerrar.", status: "erro", erro: "Lead não encontrado no Deep pelo telefone", criado_em: agora(1300) },
+  ];
+  const gravacoes = [
+    { id: "g1", user_id: "u-ana", nome_lead: "Lucas Ferreira", data_reuniao: d(0), drive_file_id: "x1", nome_arquivo: d(0) + " - Lucas Ferreira.mp4", tamanho_bytes: 184000000, criado_em: agora(15) },
+  ];
+  const convites = perfis.map((x) => ({ email: x.email, nome: x.nome, nome_planilha: x.nome_planilha, nome_deep: x.nome_deep, pasta_drive_id: x.pasta_drive_id, papel: x.papel, criado_em: agora(9000) }));
+  convites.push({ email: "novo@exemplo.test", nome: "Pessoa Nova", nome_planilha: "NOVA", nome_deep: "Pessoa Nova", pasta_drive_id: null, papel: "especialista", criado_em: agora(60) });
+  const sincronizacoes = [
+    { id: 1, etapa: "planilha_reunioes", ok: true, detalhe: "2 reuniões copiadas", rodou_em: agora(42) },
+    { id: 2, etapa: "notas_deep", ok: false, detalhe: "1 relatório com erro: lead não encontrado", rodou_em: agora(42) },
+    { id: 3, etapa: "pendencias_qualificacao", ok: true, detalhe: "27 leads sem qualificação", rodou_em: agora(42) },
+    { id: 4, etapa: "desempenho", ok: true, detalhe: "5 especialistas, mês " + mes, rodou_em: agora(42) },
+  ];
+
+  const T = { perfis, pendencias_qualificacao: pendencias, desempenho, reunioes_anteriores, relatorios_reuniao, gravacoes, convites, sincronizacoes };
+  const gerente = eu.papel !== "especialista";
+  const visivel = (tab, r) => {
+    if (gerente) return true;
+    if (tab === "perfis") return r.user_id === eu.user_id;
+    if (tab === "convites" || tab === "sincronizacoes") return false;
+    if (tab === "pendencias_qualificacao" || tab === "desempenho") return r.responsavel === eu.nome_deep;
+    return r.user_id === eu.user_id;
+  };
+  const espera = (v) => new Promise((ok) => setTimeout(() => ok(JSON.parse(JSON.stringify(v))), 120));
+  let seq = 100;
+
+  window.API_DEMO = {
+    demo: p,
+    async sessao() { return { user: { id: eu.user_id, email: eu.email } }; },
+    onAuth() {},
+    async entrar() {}, async cadastrar() {}, async esqueci() {}, async reenviar() {}, async novaSenha() {},
+    async sair() { location.href = location.pathname; },
+    async listar(tab, o = {}) {
+      let rows = (T[tab] || []).filter((r) => visivel(tab, r));
+      Object.entries(o.igual || {}).forEach(([c, v]) => { rows = rows.filter((r) => r[c] === v); });
+      Object.entries(o.desde || {}).forEach(([c, v]) => { rows = rows.filter((r) => (r[c] || "") >= v); });
+      Object.entries(o.ate || {}).forEach(([c, v]) => { rows = rows.filter((r) => (r[c] || "") <= v); });
+      if (o.ordem) {
+        const [c, dir] = o.ordem;
+        rows = rows.slice().sort((a, b) => ((a[c] ?? "") > (b[c] ?? "") ? 1 : -1) * (dir === "desc" ? -1 : 1));
+      }
+      if (o.limite) rows = rows.slice(0, o.limite);
+      return espera(rows);
+    },
+    async inserir(tab, obj) {
+      const row = { id: "n" + seq++, user_id: eu.user_id, status: "pendente", criado_em: new Date().toISOString(), ...obj };
+      T[tab].push(row); return espera(row);
+    },
+    async apagar(tab, id) { T[tab] = T[tab].filter((r) => r.id !== id); return espera(true); },
+    async atualizar(tab, chave, obj) {
+      const [c, v] = Object.entries(chave)[0];
+      T[tab].forEach((r) => { if (r[c] === v) Object.assign(r, obj); });
+      return espera(true);
+    },
+    async gravarConvite(obj) {
+      const i = T.convites.findIndex((c) => c.email === obj.email);
+      if (i >= 0) Object.assign(T.convites[i], obj); else T.convites.push({ ...obj, criado_em: new Date().toISOString() });
+      return espera(true);
+    },
+  };
+})();

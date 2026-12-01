@@ -1,0 +1,931 @@
+// App do Time Online - Laje de Pedra
+// Front-end estatico (GitHub Pages). Dados no Supabase, protegidos por RLS:
+// cada especialista ve so o que e dele; gerente ve tudo.
+// A "ponte" (script no PC) leva reunioes para a planilha, feedbacks para o
+// Deep e traz as pendencias de qualificacao e os numeros de desempenho.
+(function () {
+  "use strict";
+  const C = window.APP_CONFIG;
+  const $ = (s, el = document) => el.querySelector(s);
+  const $$ = (s, el = document) => Array.from(el.querySelectorAll(s));
+  const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const pad = (n) => String(n).padStart(2, "0");
+  const hojeISO = () => { const d = new Date(); return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()); };
+  const mesAtual = () => hojeISO().slice(0, 7);
+  const fimDoMes = (ym) => { const [y, m] = ym.split("-").map(Number); return ym + "-" + pad(new Date(y, m, 0).getDate()); };
+  const MESES = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
+  const nomeMes = (ym) => MESES[Number(ym.slice(5, 7)) - 1] + "/" + ym.slice(0, 4);
+  const fmtData = (iso) => (iso ? iso.slice(8, 10) + "/" + iso.slice(5, 7) + "/" + iso.slice(0, 4) : "");
+  const fmtNum = (n) => Number(n || 0).toLocaleString("pt-BR");
+  const fmtMoeda = (v) => Number(v || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 });
+  const fmtTam = (b) => (b >= 1e9 ? (b / 1e9).toFixed(1) + " GB" : b >= 1e6 ? Math.round(b / 1e6) + " MB" : Math.max(1, Math.round(b / 1e3)) + " KB");
+  const fmtQuando = (ts) => {
+    if (!ts) return "";
+    const min = Math.round((Date.now() - new Date(ts).getTime()) / 60000);
+    if (min < 1) return "agora há pouco";
+    if (min < 60) return "há " + min + " min";
+    if (min < 24 * 60) return "há " + Math.round(min / 60) + " h";
+    return new Date(ts).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+  };
+  const primeiroNome = (n) => String(n || "").trim().split(/\s+/)[0];
+  const soDigitos = (s) => String(s || "").replace(/\D/g, "");
+
+  const RESULTADOS = {
+    interessado: "Interessado",
+    negociacao: "Em negociação",
+    follow_up: "Retomar contato",
+    sem_interesse: "Sem interesse",
+    nao_compareceu: "Não compareceu",
+    outro: "Outro",
+  };
+  const DESEMPENHO = [
+    ["leads", "Leads recebidos"],
+    ["qualificados", "Leads qualificados"],
+    ["em_branco", "Leads com Assertiva em branco"],
+    ["reunioes_deep", "Reuniões realizadas (Deep)"],
+    ["reunioes_antigos", "Reuniões com clientes antigos"],
+    ["minutos_antigos", "Minutos com clientes antigos"],
+    ["gravacoes", "Gravações no Drive"],
+    ["vendas", "Vendas"],
+    ["vgv", "VGV vendido", fmtMoeda],
+  ];
+  const ETAPAS_PONTE = {
+    planilha_reunioes: "Reuniões → planilha",
+    notas_deep: "Feedbacks → Deep",
+    pendencias_qualificacao: "Falta qualificar (Deep)",
+    desempenho: "Números de desempenho",
+  };
+
+  // ------------------------------------------------------------------
+  // Acesso aos dados (real = Supabase; demo = demo.js)
+  // ------------------------------------------------------------------
+  function criarApiReal() {
+    const sb = window.supabase.createClient(C.supabaseUrl, C.supabaseKey, {
+      auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, flowType: "implicit" },
+    });
+    const volta = location.origin + location.pathname;
+    const chk = (r) => { if (r.error) throw r.error; return r.data; };
+    return {
+      sb,
+      async sessao() { return chk(await sb.auth.getSession()).session; },
+      onAuth(cb) { sb.auth.onAuthStateChange((ev, s) => cb(ev, s)); },
+      async entrar(email, senha) { chk(await sb.auth.signInWithPassword({ email, password: senha })); },
+      async cadastrar(email, senha) { return chk(await sb.auth.signUp({ email, password: senha, options: { emailRedirectTo: volta } })); },
+      async esqueci(email) { chk(await sb.auth.resetPasswordForEmail(email, { redirectTo: volta })); },
+      async reenviar(email) { chk(await sb.auth.resend({ type: "signup", email, options: { emailRedirectTo: volta } })); },
+      async novaSenha(senha) { chk(await sb.auth.updateUser({ password: senha })); },
+      async sair() { await sb.auth.signOut(); location.href = volta; },
+      async listar(tab, o = {}) {
+        // pagina de 1000 em 1000 (limite do servidor) ate acabar ou chegar no limite pedido
+        const max = o.limite || 20000;
+        const out = [];
+        for (let de = 0; de < max; de += 1000) {
+          let q = sb.from(tab).select("*");
+          for (const [c, v] of Object.entries(o.igual || {})) q = q.eq(c, v);
+          for (const [c, v] of Object.entries(o.desde || {})) q = q.gte(c, v);
+          for (const [c, v] of Object.entries(o.ate || {})) q = q.lte(c, v);
+          if (o.ordem) q = q.order(o.ordem[0], { ascending: o.ordem[1] !== "desc" });
+          const ate = Math.min(de + 1000, max) - 1;
+          const rows = chk(await q.range(de, ate));
+          out.push(...rows);
+          if (rows.length < ate - de + 1) break;
+        }
+        return out;
+      },
+      async inserir(tab, obj) { return chk(await sb.from(tab).insert(obj).select().single()); },
+      async apagar(tab, id) { chk(await sb.from(tab).delete().eq("id", id)); },
+      async atualizar(tab, chave, obj) {
+        let q = sb.from(tab).update(obj);
+        for (const [c, v] of Object.entries(chave)) q = q.eq(c, v);
+        chk(await q);
+      },
+      async gravarConvite(obj) { chk(await sb.from("convites").upsert(obj, { onConflict: "email" })); },
+    };
+  }
+
+  function traduzErro(e) {
+    const m = String((e && (e.message || e.error_description || e)) || "");
+    if (/invalid login credentials/i.test(m)) return "E-mail ou senha incorretos.";
+    if (/email not confirmed/i.test(m)) return "Seu e-mail ainda não foi confirmado. Abra o e-mail \"Confirme seu e-mail - App do Time Online\" (olhe também no spam) e clique no botão.";
+    if (/SEM_CONVITE|database error saving new user/i.test(m)) return "Este e-mail não foi liberado para o app. Peça o convite para a gestão do time (tem que ser o mesmo e-mail).";
+    if (/already registered|already been registered/i.test(m)) return "Já existe uma conta com este e-mail. Use \"Entrar\" ou \"Esqueci minha senha\".";
+    if (/password should|weak password|password.*(characters|contain)/i.test(m)) return "A senha precisa ter pelo menos 8 caracteres, com letras e números.";
+    if (/should be different/i.test(m)) return "A senha nova precisa ser diferente da atual.";
+    if (/rate limit/i.test(m)) return "Muitos e-mails enviados agora. Tente de novo daqui a alguns minutos.";
+    if (/for security purposes|after \d+ seconds/i.test(m)) return "Aguarde alguns segundos e tente de novo.";
+    if (/failed to fetch|networkerror|load failed/i.test(m)) return "Sem conexão com a internet. Confira e tente de novo.";
+    if (/jwt expired|invalid jwt/i.test(m)) return "Sua sessão venceu. Saia e entre de novo.";
+    if (/row-level security|permission denied/i.test(m)) return "Você não tem permissão para isso.";
+    if (/otp_expired|expired/i.test(m)) return "O link do e-mail venceu (vale 1 hora). Peça um novo.";
+    return m || "Algo deu errado. Tente de novo.";
+  }
+
+  // ------------------------------------------------------------------
+  // Estado e utilitarios de tela
+  // ------------------------------------------------------------------
+  const S = { perfil: null, gerente: false, especialista: false, tela: null, gen: 0, faltaQualificar: null, tokenGoogle: null };
+  let api;
+  const conteudo = () => $("#conteudo");
+
+  let timerAviso;
+  function aviso(msg) {
+    const el = $("#aviso");
+    el.textContent = msg; el.hidden = false;
+    clearTimeout(timerAviso);
+    timerAviso = setTimeout(() => { el.hidden = true; }, 4200);
+  }
+  function msgEm(el, tipo, txt) {
+    el.innerHTML = txt ? '<div class="msg ' + tipo + '">' + txt + "</div>" : "";
+  }
+  async function ocupado(btn, fn) {
+    const t = btn.textContent; btn.disabled = true; btn.textContent = "Aguarde…";
+    try { return await fn(); } finally { btn.disabled = false; btn.textContent = t; }
+  }
+  function etiquetaStatus(r, txtEnviado, txtPendente) {
+    if (r.status === "enviado") return '<span class="etiqueta enviado">' + txtEnviado + "</span>";
+    if (r.status === "erro") return '<span class="etiqueta erro">Erro no envio</span>';
+    return '<span class="etiqueta pendente">' + txtPendente + "</span>";
+  }
+  function numeros(lista) {
+    return '<div class="numeros">' + lista.map(([valor, rotulo, extra]) =>
+      (extra && extra.ir ? '<button type="button" class="numero' + (extra.destaque ? " destaque" : "") + '" data-ir="' + extra.ir + '">' : '<div class="numero' + (extra && extra.destaque ? " destaque" : "") + '">') +
+      "<b>" + valor + "</b><span>" + rotulo + "</span>" + (extra && extra.ir ? "</button>" : "</div>")).join("") + "</div>";
+  }
+  function numerosDesempenho(dados) {
+    if (!dados) return '<div class="vazio">Os números deste mês ainda não chegaram. A ponte manda uma foto por dia.</div>';
+    const conhecidas = DESEMPENHO.filter(([k]) => dados[k] !== undefined && dados[k] !== null)
+      .map(([k, rot, fmt]) => [fmt ? fmt(dados[k]) : fmtNum(dados[k]), rot]);
+    const outras = Object.keys(dados).filter((k) => !DESEMPENHO.some(([c]) => c === k) && typeof dados[k] !== "object")
+      .map((k) => [esc(dados[k]), esc(k.replace(/_/g, " "))]);
+    return numeros(conhecidas.concat(outras));
+  }
+  // links clicaveis dentro do conteudo: data-ir="tela"
+  document.addEventListener("click", (ev) => {
+    const b = ev.target.closest("[data-ir]");
+    if (b) { ev.preventDefault(); ir(b.dataset.ir); }
+  });
+
+  // ------------------------------------------------------------------
+  // Entrada (login, cadastro, esqueci a senha, senha nova)
+  // ------------------------------------------------------------------
+  function senhaFraca(s) { return s.length < 8 || !/[A-Za-z]/.test(s) || !/\d/.test(s); }
+
+  function telaEntrada(modo = "entrar", mensagem = null) {
+    S.gen++;
+    $("#topo").hidden = true; $("#abas").hidden = true;
+    const titulos = { entrar: "Entrar", cadastrar: "Criar minha conta", esqueci: "Esqueci minha senha" };
+    conteudo().innerHTML =
+      '<div class="entrada">' +
+      '<div class="marca"><small>LAJE DE PEDRA</small><strong>Time Online</strong></div>' +
+      '<div class="cartao"><h2 style="margin-bottom:14px">' + titulos[modo] + "</h2>" +
+      '<form id="f-entrada" novalidate>' +
+      (modo === "cadastrar" ? '<p class="nota" style="margin:0">Use o e-mail em que a gestão liberou o seu acesso.</p>' : "") +
+      '<div class="campo"><label for="e-email">E-mail</label><input id="e-email" type="email" autocomplete="email" inputmode="email" required></div>' +
+      (modo !== "esqueci" ? '<div class="campo"><label for="e-senha">Senha</label><input id="e-senha" type="password" autocomplete="' + (modo === "cadastrar" ? "new-password" : "current-password") + '" required>' +
+        (modo === "cadastrar" ? "<small>Pelo menos 8 caracteres, com letras e números.</small>" : "") + "</div>" : "") +
+      (modo === "cadastrar" ? '<div class="campo"><label for="e-senha2">Repita a senha</label><input id="e-senha2" type="password" autocomplete="new-password" required></div>' : "") +
+      '<button class="btn" type="submit">' + (modo === "entrar" ? "Entrar" : modo === "cadastrar" ? "Criar conta" : "Mandar link por e-mail") + "</button>" +
+      '<div id="e-msg"></div>' +
+      "</form></div>" +
+      '<div class="troca">' +
+      (modo !== "entrar" ? '<button class="link" data-modo="entrar">Já tenho conta: entrar</button>' : "") +
+      (modo !== "cadastrar" ? '<button class="link" data-modo="cadastrar">Primeiro acesso: criar minha conta</button>' : "") +
+      (modo !== "esqueci" ? '<button class="link" data-modo="esqueci">Esqueci minha senha</button>' : "") +
+      "</div></div>";
+    const box = $("#e-msg");
+    if (mensagem) msgEm(box, mensagem[0], mensagem[1]);
+    $$(".troca [data-modo]").forEach((b) => b.addEventListener("click", () => {
+      const email = $("#e-email").value;
+      telaEntrada(b.dataset.modo);
+      $("#e-email").value = email;
+    }));
+    $("#f-entrada").addEventListener("submit", async (ev) => {
+      ev.preventDefault();
+      const btn = ev.submitter || $("#f-entrada .btn");
+      const email = $("#e-email").value.trim().toLowerCase();
+      const senha = $("#e-senha") ? $("#e-senha").value : "";
+      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return msgEm(box, "erro", "Confira o e-mail.");
+      if (modo === "cadastrar") {
+        if (senhaFraca(senha)) return msgEm(box, "erro", "A senha precisa ter pelo menos 8 caracteres, com letras e números.");
+        if (senha !== $("#e-senha2").value) return msgEm(box, "erro", "As duas senhas não são iguais.");
+      }
+      if (modo === "entrar" && !senha) return msgEm(box, "erro", "Digite a senha.");
+      msgEm(box, "", "");
+      await ocupado(btn, async () => {
+        try {
+          if (modo === "entrar") {
+            await api.entrar(email, senha);
+            await carregarPerfil();
+          } else if (modo === "cadastrar") {
+            const r = await api.cadastrar(email, senha);
+            // com confirmacao de e-mail ligada, conta que ja existia volta sem "identities"
+            if (r && r.user && Array.isArray(r.user.identities) && r.user.identities.length === 0) {
+              msgEm(box, "erro", traduzErro("already registered"));
+            } else {
+              telaEntrada("entrar", ["ok", "Conta criada! Mandamos um e-mail para <b>" + esc(email) + "</b>. Clique no botão do e-mail para confirmar e depois entre aqui. (Olhe também no spam.)"]);
+              $("#e-email").value = email;
+            }
+          } else {
+            await api.esqueci(email);
+            msgEm(box, "ok", "Se este e-mail tiver conta, chega em instantes um link para criar a senha nova. O link vale 1 hora.");
+          }
+        } catch (e) {
+          const t = traduzErro(e);
+          msgEm(box, "erro", esc(t) + (/não foi confirmado/.test(t) ? ' <button type="button" class="link" id="e-reenviar">Mandar o e-mail de novo</button>' : ""));
+          const r = $("#e-reenviar");
+          if (r) r.addEventListener("click", async () => {
+            try { await api.reenviar(email); msgEm(box, "ok", "E-mail de confirmação enviado de novo para " + esc(email) + "."); }
+            catch (e2) { msgEm(box, "erro", esc(traduzErro(e2))); }
+          });
+        }
+      });
+    });
+  }
+
+  function telaNovaSenha() {
+    S.gen++;
+    $("#topo").hidden = true; $("#abas").hidden = true;
+    conteudo().innerHTML =
+      '<div class="entrada"><div class="marca"><small>LAJE DE PEDRA</small><strong>Time Online</strong></div>' +
+      '<div class="cartao"><h2 style="margin-bottom:14px">Criar senha nova</h2><form id="f-senha" novalidate>' +
+      '<div class="campo"><label for="n-senha">Senha nova</label><input id="n-senha" type="password" autocomplete="new-password" required><small>Pelo menos 8 caracteres, com letras e números.</small></div>' +
+      '<div class="campo"><label for="n-senha2">Repita a senha nova</label><input id="n-senha2" type="password" autocomplete="new-password" required></div>' +
+      '<button class="btn" type="submit">Salvar senha nova</button><div id="n-msg"></div></form></div></div>';
+    $("#f-senha").addEventListener("submit", async (ev) => {
+      ev.preventDefault();
+      const box = $("#n-msg"), s1 = $("#n-senha").value, s2 = $("#n-senha2").value;
+      if (senhaFraca(s1)) return msgEm(box, "erro", "A senha precisa ter pelo menos 8 caracteres, com letras e números.");
+      if (s1 !== s2) return msgEm(box, "erro", "As duas senhas não são iguais.");
+      await ocupado($("#f-senha .btn"), async () => {
+        try {
+          await api.novaSenha(s1);
+          S.recuperando = false;
+          history.replaceState(null, "", location.pathname + location.search);
+          aviso("Senha nova salva.");
+          await carregarPerfil();
+        } catch (e) { msgEm(box, "erro", esc(traduzErro(e))); }
+      });
+    });
+  }
+
+  // ------------------------------------------------------------------
+  // Perfil, abas e navegacao
+  // ------------------------------------------------------------------
+  async function carregarPerfil() {
+    const s = await api.sessao();
+    if (!s) return telaEntrada();
+    let rows;
+    try { rows = await api.listar("perfis", { igual: { user_id: s.user.id } }); }
+    catch (e) { return telaErroGeral(traduzErro(e)); }
+    if (!rows.length || !rows[0].ativo) {
+      return telaErroGeral(rows.length ? "Seu acesso ao app foi desativado. Fale com a gestão do time." : "Sua conta não está ligada a um convite. Fale com a gestão do time.");
+    }
+    S.perfil = rows[0];
+    S.gerente = ["gerente", "admin"].includes(S.perfil.papel);
+    S.especialista = !S.gerente || !!S.perfil.nome_deep;
+    $("#topo").hidden = false;
+    $("#btn-gravacao").hidden = !S.especialista;
+    montarAbas();
+    let inicial = S.gerente ? "time" : "inicio";
+    try { const t = localStorage.getItem("tela"); if (t && telas[t] && permitido(t)) inicial = t; } catch (e) { /* sem storage */ }
+    ir(inicial);
+    if (S.especialista) contarFaltaQualificar();
+  }
+
+  function telaErroGeral(txt) {
+    $("#topo").hidden = false; $("#abas").hidden = true; $("#btn-gravacao").hidden = true;
+    conteudo().innerHTML = '<div class="cartao"><p>' + esc(txt) + '</p><div class="acoes"><button class="btn secundario" id="b-sair2">Sair</button></div></div>';
+    $("#b-sair2").addEventListener("click", () => api.sair());
+  }
+
+  const ABAS_ESP = [["inicio", "Início"], ["qualificar", "Qualificar"], ["reunioes", "Reuniões antigas"], ["posreuniao", "Pós-reunião"]];
+  const ABAS_GER = [["time", "Time"], ["pessoas", "Pessoas e convites"], ["ponte", "Atualizações"]];
+  function permitido(t) {
+    if (t === "gravacao") return S.especialista;
+    if (ABAS_ESP.some(([k]) => k === t)) return S.especialista;
+    if (ABAS_GER.some(([k]) => k === t) || t === "pessoa") return S.gerente;
+    return false;
+  }
+  function montarAbas() {
+    const abas = (S.gerente ? ABAS_GER : []).concat(S.especialista ? ABAS_ESP : []);
+    const nav = $("#abas");
+    nav.innerHTML = abas.map(([k, rot]) => '<button type="button" data-aba="' + k + '">' + rot + (k === "qualificar" ? '<span class="contador" id="cont-qual" hidden></span>' : "") + "</button>").join("");
+    nav.hidden = abas.length < 2;
+    $$("[data-aba]", nav).forEach((b) => b.addEventListener("click", () => ir(b.dataset.aba)));
+    atualizarContador();
+  }
+  function atualizarContador() {
+    const el = $("#cont-qual");
+    if (!el) return;
+    el.hidden = !S.faltaQualificar;
+    el.textContent = S.faltaQualificar || "";
+  }
+  async function contarFaltaQualificar() {
+    if (!S.perfil.nome_deep) return;
+    try {
+      const rows = await api.listar("pendencias_qualificacao", { igual: { responsavel: S.perfil.nome_deep } });
+      S.faltaQualificar = rows.length; atualizarContador();
+    } catch (e) { /* contador e so enfeite */ }
+  }
+
+  function ir(tela, arg) {
+    if (!permitido(tela)) tela = S.gerente ? "time" : "inicio";
+    S.tela = tela;
+    const gen = ++S.gen;
+    $$("#abas [data-aba]").forEach((b) => b.setAttribute("aria-current", b.dataset.aba === tela || (tela === "pessoa" && b.dataset.aba === "time") ? "page" : "false"));
+    if (tela !== "pessoa" && tela !== "gravacao") { try { localStorage.setItem("tela", tela); } catch (e) { /* ok */ } }
+    conteudo().innerHTML = '<p class="carregando">Carregando…</p>';
+    window.scrollTo(0, 0);
+    const vivo = () => gen === S.gen;
+    Promise.resolve(telas[tela](vivo, arg)).catch((e) => {
+      if (vivo()) conteudo().innerHTML = '<div class="msg erro">' + esc(traduzErro(e)) + '</div><div class="acoes"><button class="btn secundario" data-ir="' + tela + '">Tentar de novo</button></div>';
+      console.error(e);
+    });
+  }
+
+  // ------------------------------------------------------------------
+  // Telas do especialista
+  // ------------------------------------------------------------------
+  const telas = {};
+
+  telas.inicio = async (vivo) => {
+    const p = S.perfil, mes = mesAtual();
+    const [pend, reun, rel, des] = await Promise.all([
+      p.nome_deep ? api.listar("pendencias_qualificacao", { igual: { responsavel: p.nome_deep } }) : [],
+      api.listar("reunioes_anteriores", { igual: { user_id: p.user_id }, desde: { data_reuniao: mes + "-01" }, ate: { data_reuniao: fimDoMes(mes) } }),
+      api.listar("relatorios_reuniao", { igual: { user_id: p.user_id }, desde: { data_reuniao: mes + "-01" }, ate: { data_reuniao: fimDoMes(mes) } }),
+      p.nome_deep ? api.listar("desempenho", { igual: { responsavel: p.nome_deep, periodo: mes } }) : [],
+    ]);
+    if (!vivo()) return;
+    S.faltaQualificar = pend.length; atualizarContador();
+    const comErro = reun.filter((r) => r.status === "erro").length + rel.filter((r) => r.status === "erro").length;
+    const foto = des[0] ? des[0].foto_em : pend[0] ? pend[0].foto_em : null;
+    conteudo().innerHTML =
+      '<div class="secao"><h1>Olá, ' + esc(primeiroNome(p.nome)) + "!</h1>" +
+      '<p class="nota">Resumo de ' + nomeMes(mes) + (foto ? " · números do Deep atualizados " + fmtQuando(foto) : "") + "</p></div>" +
+      '<div class="secao">' + numeros([
+        [fmtNum(pend.length), "Falta qualificar", { ir: "qualificar", destaque: pend.length > 0 }],
+        [fmtNum(reun.length), "Reuniões antigas lançadas no mês", { ir: "reunioes" }],
+        [fmtNum(rel.length), "Relatórios pós-reunião no mês", { ir: "posreuniao" }],
+      ].concat(comErro ? [[fmtNum(comErro), "Lançamentos com erro no envio", { destaque: true }]] : [])) + "</div>" +
+      '<div class="secao"><div class="acoes" style="margin-top:0">' +
+      '<button class="btn" data-ir="reunioes">Lançar reunião antiga</button>' +
+      '<button class="btn" data-ir="posreuniao">Relatório pós-reunião</button>' +
+      '<button class="btn secundario" data-ir="gravacao">Enviar gravação</button></div></div>' +
+      '<div class="secao"><div class="secao-topo"><h2>Meus números em ' + nomeMes(mes) + "</h2></div>" +
+      (p.nome_deep ? numerosDesempenho(des[0] && des[0].dados) : '<div class="vazio">Seu nome no Deep ainda não foi ligado ao app. Avise a gestão.</div>') + "</div>";
+  };
+
+  telas.qualificar = async (vivo) => {
+    const p = S.perfil;
+    if (!p.nome_deep) {
+      conteudo().innerHTML = '<div class="vazio">Seu nome no Deep ainda não foi ligado ao app. Avise a gestão do time.</div>';
+      return;
+    }
+    const rows = await api.listar("pendencias_qualificacao", { igual: { responsavel: p.nome_deep }, ordem: ["entrada", "desc"] });
+    if (!vivo()) return;
+    S.faltaQualificar = rows.length; atualizarContador();
+    const foto = rows[0] && rows[0].foto_em;
+    conteudo().innerHTML =
+      '<div class="secao"><div class="secao-topo"><h1>Falta qualificar</h1><span class="etiqueta ' + (rows.length ? "erro" : "enviado") + '">' + fmtNum(rows.length) + " lead" + (rows.length === 1 ? "" : "s") + "</span></div>" +
+      '<p class="nota">Seus leads deste mês no Deep com a qualificação (Assertiva) em branco, mesma regra do relatório de cobrança' + (foto ? "; conferido " + fmtQuando(foto) : "") +
+      ". Depois de qualificar no Deep, o lead sai daqui na próxima atualização.</p></div>" +
+      (rows.length ? '<input class="busca" id="q-busca" type="search" placeholder="Buscar por nome ou telefone">' + listaPendencias(rows) : '<div class="vazio">Tudo qualificado. 👏</div>');
+    const busca = $("#q-busca");
+    if (busca) busca.addEventListener("input", () => {
+      const t = busca.value.trim().toLowerCase(), dig = soDigitos(t);
+      $$("#conteudo .lista .item").forEach((li) => {
+        const alvo = li.dataset.busca;
+        li.hidden = !!t && !(alvo.includes(t) || (dig.length >= 3 && alvo.includes(dig)));
+      });
+    });
+  };
+
+  function listaPendencias(rows) {
+    return '<ul class="lista">' + rows.map((r) => {
+      const dig = soDigitos(r.telefone);
+      const wa = dig.length >= 10 ? (dig.length <= 11 ? "55" + dig : dig) : "";
+      return '<li class="item" data-busca="' + esc((String(r.nome_lead || "") + " " + dig).toLowerCase()) + '"><div class="item-corpo">' +
+        '<div class="item-titulo">' + esc(r.nome_lead || "(sem nome)") + "</div>" +
+        '<div class="item-linha">' + [r.entrada ? "Entrou em " + fmtData(r.entrada) : "", r.etapa ? esc(r.etapa) : "", r.deep_lead_id ? "Lead " + esc(r.deep_lead_id) + " no Deep" : ""].filter(Boolean).join(" · ") + "</div>" +
+        (r.telefone ? '<div class="item-linha">' + esc(r.telefone) + "</div>" : "") +
+        "</div>" +
+        (wa ? '<div class="item-lado"><a class="btn pequeno secundario" href="https://wa.me/' + wa + '" target="_blank" rel="noopener">WhatsApp</a></div>' : "") +
+        "</li>";
+    }).join("") + "</ul>";
+  }
+
+  // --- Reunioes de periodos anteriores ---
+  telas.reunioes = async (vivo) => {
+    const hoje = hojeISO();
+    conteudo().innerHTML =
+      '<div class="secao"><h1>Reuniões com clientes antigos</h1>' +
+      '<p class="nota">Reunião com lead que entrou em período anterior (o Deep não registra). Vai para a planilha "Reunião de Períodos Anteriores" na próxima atualização.</p></div>' +
+      '<form class="cartao secao" id="f-reu" novalidate><div class="campos">' +
+      '<div class="campo largo"><label for="r-nome">Nome do cliente</label><input id="r-nome" required maxlength="120" autocomplete="off"></div>' +
+      '<div class="campo"><label for="r-entrada">Quando o lead entrou</label><input id="r-entrada" type="date" required max="' + hoje + '"><small>Data aproximada, se não souber o dia.</small></div>' +
+      '<div class="campo"><label for="r-data">Data da reunião</label><input id="r-data" type="date" required max="' + hoje + '" value="' + hoje + '"></div>' +
+      '<div class="campo"><label for="r-min">Duração (minutos)</label><input id="r-min" type="number" inputmode="numeric" min="1" max="600" step="1" required></div>' +
+      '</div><div class="acoes"><button class="btn" type="submit">Lançar reunião</button></div><div id="r-msg"></div></form>' +
+      '<div class="secao"><div class="secao-topo"><h2>Minhas reuniões lançadas</h2></div><div id="r-lista"><p class="carregando">Carregando…</p></div></div>';
+    $("#f-reu").addEventListener("submit", async (ev) => {
+      ev.preventDefault();
+      const box = $("#r-msg");
+      const obj = {
+        nome_lead: $("#r-nome").value.trim(),
+        data_entrada_lead: $("#r-entrada").value,
+        data_reuniao: $("#r-data").value,
+        duracao_min: Number($("#r-min").value),
+      };
+      if (obj.nome_lead.length < 3) return msgEm(box, "erro", "Escreva o nome do cliente.");
+      if (!obj.data_entrada_lead) return msgEm(box, "erro", "Preencha quando o lead entrou.");
+      if (!obj.data_reuniao) return msgEm(box, "erro", "Preencha a data da reunião.");
+      if (obj.data_reuniao > hojeISO()) return msgEm(box, "erro", "A data da reunião não pode ser no futuro.");
+      if (obj.data_entrada_lead > obj.data_reuniao) return msgEm(box, "erro", "O lead não pode ter entrado depois da reunião. Confira as datas.");
+      if (!Number.isInteger(obj.duracao_min) || obj.duracao_min < 1 || obj.duracao_min > 600) return msgEm(box, "erro", "Duração em minutos, entre 1 e 600.");
+      await ocupado($("#f-reu .btn"), async () => {
+        try {
+          await api.inserir("reunioes_anteriores", obj);
+          $("#r-nome").value = ""; $("#r-entrada").value = ""; $("#r-min").value = "";
+          msgEm(box, "", "");
+          aviso("Reunião lançada. Vai para a planilha na próxima atualização.");
+          carregarReunioes(vivo);
+        } catch (e) { msgEm(box, "erro", esc(traduzErro(e))); }
+      });
+    });
+    await carregarReunioes(vivo);
+  };
+
+  function itemReuniao(r, podeApagar) {
+    return '<li class="item"><div class="item-corpo">' +
+      '<div class="item-titulo">' + esc(r.nome_lead) + "</div>" +
+      '<div class="item-linha">Reunião em ' + fmtData(r.data_reuniao) + " · " + fmtNum(r.duracao_min) + " min · lead desde " + fmtData(r.data_entrada_lead) + "</div>" +
+      (r.status === "enviado" && r.linha_planilha ? '<div class="item-linha">Na planilha, linha ' + esc(r.linha_planilha) + "</div>" : "") +
+      (r.status === "erro" && r.erro ? '<div class="item-linha" style="color:var(--erro)">' + esc(r.erro) + "</div>" : "") +
+      '</div><div class="item-lado">' + etiquetaStatus(r, "Na planilha", "Aguardando envio") +
+      (podeApagar && r.status === "pendente" ? '<button class="btn pequeno perigo" data-apagar="reunioes_anteriores" data-id="' + esc(r.id) + '">Apagar</button>' : "") +
+      "</div></li>";
+  }
+
+  async function carregarReunioes(vivo) {
+    const rows = await api.listar("reunioes_anteriores", { igual: { user_id: S.perfil.user_id }, ordem: ["criado_em", "desc"], limite: 200 });
+    if (!vivo()) return;
+    const el = $("#r-lista");
+    el.innerHTML = rows.length ? '<ul class="lista">' + rows.map((r) => itemReuniao(r, true)).join("") + "</ul>" : '<div class="vazio">Nenhuma reunião lançada ainda.</div>';
+    ligarApagar(el, () => carregarReunioes(vivo));
+  }
+
+  function ligarApagar(el, depois) {
+    $$("[data-apagar]", el).forEach((b) => b.addEventListener("click", async () => {
+      if (!confirm("Apagar este lançamento? Ele ainda não foi enviado.")) return;
+      await ocupado(b, async () => {
+        try { await api.apagar(b.dataset.apagar, b.dataset.id); aviso("Apagado."); depois(); }
+        catch (e) { aviso(traduzErro(e)); }
+      });
+    }));
+  }
+
+  // --- Relatorio pos-reuniao (vira nota no Deep) ---
+  telas.posreuniao = async (vivo) => {
+    const hoje = hojeISO();
+    conteudo().innerHTML =
+      '<div class="secao"><h1>Relatório pós-reunião</h1>' +
+      '<p class="nota">O feedback vira uma nota no card do lead no Deep, na próxima atualização. Telefone ou e-mail servem para achar o lead certo.</p></div>' +
+      '<form class="cartao secao" id="f-rel" novalidate><div class="campos">' +
+      '<div class="campo largo"><label for="f-nome">Nome do lead</label><input id="f-nome" required maxlength="120" autocomplete="off"></div>' +
+      '<div class="campo"><label for="f-tel">Telefone</label><input id="f-tel" type="tel" inputmode="tel" maxlength="30" autocomplete="off" placeholder="(51) 99999-9999"></div>' +
+      '<div class="campo"><label for="f-email">E-mail</label><input id="f-email" type="email" inputmode="email" maxlength="120" autocomplete="off"></div>' +
+      '<div class="campo"><label for="f-data">Data da reunião</label><input id="f-data" type="date" required max="' + hoje + '" value="' + hoje + '"></div>' +
+      '<div class="campo"><label for="f-res">Resultado</label><select id="f-res" required><option value="">Escolha…</option>' +
+      Object.entries(RESULTADOS).map(([k, v]) => '<option value="' + k + '">' + v + "</option>").join("") + "</select></div>" +
+      '<div class="campo largo"><label for="f-prox">Próximo passo</label><input id="f-prox" maxlength="200" placeholder="Ex.: mandar simulação até sexta"></div>' +
+      '<div class="campo largo"><label for="f-fb">Feedback da reunião</label><textarea id="f-fb" required maxlength="3000" placeholder="Perfil do cliente, o que gostou, objeções, combinados…"></textarea><small id="f-cont">0 / 3000</small></div>' +
+      '</div><div class="acoes"><button class="btn" type="submit">Salvar relatório</button></div><div id="f-msg"></div></form>' +
+      '<div class="secao"><div class="secao-topo"><h2>Meus relatórios</h2></div><div id="f-lista"><p class="carregando">Carregando…</p></div></div>';
+    $("#f-fb").addEventListener("input", () => { $("#f-cont").textContent = $("#f-fb").value.length + " / 3000"; });
+    $("#f-rel").addEventListener("submit", async (ev) => {
+      ev.preventDefault();
+      const box = $("#f-msg");
+      const obj = {
+        nome_lead: $("#f-nome").value.trim(),
+        telefone_lead: $("#f-tel").value.trim() || null,
+        email_lead: $("#f-email").value.trim().toLowerCase() || null,
+        data_reuniao: $("#f-data").value,
+        resultado: $("#f-res").value,
+        proximo_passo: $("#f-prox").value.trim() || null,
+        feedback: $("#f-fb").value.trim(),
+      };
+      if (obj.nome_lead.length < 3) return msgEm(box, "erro", "Escreva o nome do lead.");
+      if (!obj.telefone_lead && !obj.email_lead) return msgEm(box, "erro", "Preencha o telefone ou o e-mail do lead (é assim que achamos o card no Deep).");
+      if (obj.telefone_lead && soDigitos(obj.telefone_lead).length < 10) return msgEm(box, "erro", "Telefone com DDD, por favor.");
+      if (obj.email_lead && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(obj.email_lead)) return msgEm(box, "erro", "Confira o e-mail do lead.");
+      if (!obj.data_reuniao || obj.data_reuniao > hojeISO()) return msgEm(box, "erro", "Confira a data da reunião (não pode ser no futuro).");
+      if (!obj.resultado) return msgEm(box, "erro", "Escolha o resultado da reunião.");
+      if (obj.feedback.length < 10) return msgEm(box, "erro", "Escreva o feedback (pelo menos uma frase).");
+      await ocupado($("#f-rel .btn"), async () => {
+        try {
+          await api.inserir("relatorios_reuniao", obj);
+          $("#f-rel").reset(); $("#f-data").value = hojeISO(); $("#f-cont").textContent = "0 / 3000";
+          msgEm(box, "", "");
+          aviso("Relatório salvo. Vai para o Deep na próxima atualização.");
+          carregarRelatorios(vivo);
+        } catch (e) { msgEm(box, "erro", esc(traduzErro(e))); }
+      });
+    });
+    await carregarRelatorios(vivo);
+  };
+
+  function itemRelatorio(r, podeApagar) {
+    const contato = [r.telefone_lead, r.email_lead].filter(Boolean).map(esc).join(" · ");
+    return '<li class="item"><div class="item-corpo">' +
+      '<div class="item-titulo">' + esc(r.nome_lead) + "</div>" +
+      '<div class="item-linha">Reunião em ' + fmtData(r.data_reuniao) + " · " + esc(RESULTADOS[r.resultado] || r.resultado) + (contato ? " · " + contato : "") + "</div>" +
+      (r.proximo_passo ? '<div class="item-linha">Próximo passo: ' + esc(r.proximo_passo) + "</div>" : "") +
+      '<div class="item-texto">' + esc(r.feedback) + "</div>" +
+      (r.status === "erro" && r.erro ? '<div class="item-linha" style="color:var(--erro);margin-top:6px">' + esc(r.erro) + "</div>" : "") +
+      '</div><div class="item-lado">' + etiquetaStatus(r, "Nota no Deep", "Aguardando envio") +
+      (podeApagar && r.status === "pendente" ? '<button class="btn pequeno perigo" data-apagar="relatorios_reuniao" data-id="' + esc(r.id) + '">Apagar</button>' : "") +
+      "</div></li>";
+  }
+
+  async function carregarRelatorios(vivo) {
+    const rows = await api.listar("relatorios_reuniao", { igual: { user_id: S.perfil.user_id }, ordem: ["criado_em", "desc"], limite: 200 });
+    if (!vivo()) return;
+    const el = $("#f-lista");
+    el.innerHTML = rows.length ? '<ul class="lista">' + rows.map((r) => itemRelatorio(r, true)).join("") + "</ul>" : '<div class="vazio">Nenhum relatório ainda.</div>';
+    ligarApagar(el, () => carregarRelatorios(vivo));
+  }
+
+  // --- Enviar gravacao (direto para a pasta da pessoa no Drive) ---
+  telas.gravacao = async (vivo) => {
+    const p = S.perfil, hoje = hojeISO();
+    const semGoogle = !C.googleClientId && !api.demo;
+    const semPasta = !p.pasta_drive_id;
+    const bloqueio = semGoogle
+      ? "O envio pelo app ainda está sendo liberado (falta ligar o acesso ao Google Drive). Por enquanto, continue subindo as gravações na sua pasta do Drive."
+      : semPasta ? "Sua pasta de gravações no Drive ainda não foi ligada ao app. Avise a gestão do time." : "";
+    conteudo().innerHTML =
+      '<div class="secao"><h1>Enviar gravação</h1>' +
+      '<p class="nota">O arquivo vai direto para a sua pasta de gravações no Drive (Online). Envie no dia da reunião: o relatório diário conta o dia em que o arquivo chegou.</p></div>' +
+      (bloqueio ? '<div class="msg info secao">' + esc(bloqueio) + "</div>" : "") +
+      '<form class="cartao secao" id="f-grav" novalidate><fieldset style="border:0;padding:0;margin:0"' + (bloqueio ? " disabled" : "") + '><div class="campos">' +
+      '<div class="campo largo"><label for="g-arq">Arquivo de áudio ou vídeo</label><input id="g-arq" type="file" accept="audio/*,video/*" required></div>' +
+      '<div class="campo"><label for="g-nome">Nome do lead</label><input id="g-nome" maxlength="120" required autocomplete="off"></div>' +
+      '<div class="campo"><label for="g-data">Data da reunião</label><input id="g-data" type="date" required max="' + hoje + '" value="' + hoje + '"></div>' +
+      '</div><div class="acoes"><button class="btn" type="submit">Enviar para o Drive</button><span class="arquivo-escolhido" id="g-info"></span></div>' +
+      '<div class="barra" id="g-barra" hidden><div></div></div><div id="g-msg"></div></fieldset></form>' +
+      '<div class="secao"><div class="secao-topo"><h2>Enviadas pelo app</h2></div><div id="g-lista"><p class="carregando">Carregando…</p></div></div>';
+    $("#g-arq").addEventListener("change", () => {
+      const f = $("#g-arq").files[0];
+      $("#g-info").textContent = f ? f.name + " · " + fmtTam(f.size) : "";
+    });
+    $("#f-grav").addEventListener("submit", async (ev) => {
+      ev.preventDefault();
+      const box = $("#g-msg"), f = $("#g-arq").files[0];
+      const nome = $("#g-nome").value.trim(), data = $("#g-data").value;
+      if (!f) return msgEm(box, "erro", "Escolha o arquivo da gravação.");
+      if (!/^(audio|video)\//.test(f.type) && !/\.(mp3|m4a|wav|ogg|opus|aac|mp4|mov|webm|mkv|avi)$/i.test(f.name)) return msgEm(box, "erro", "Esse arquivo não parece áudio nem vídeo.");
+      if (nome.length < 3) return msgEm(box, "erro", "Escreva o nome do lead.");
+      if (!data || data > hojeISO()) return msgEm(box, "erro", "Confira a data da reunião.");
+      const ext = (f.name.match(/\.[A-Za-z0-9]{1,5}$/) || [""])[0];
+      const nomeArquivo = data + " - " + nome.replace(/[\\/:*?"<>|]+/g, " ").trim() + ext;
+      const barra = $("#g-barra"), miolo = $("#g-barra > div");
+      barra.hidden = false; miolo.style.width = "0";
+      msgEm(box, "info", "Enviando… não feche esta tela.");
+      await ocupado($("#f-grav .btn"), async () => {
+        try {
+          const id = await enviarParaDrive(f, nomeArquivo, p.pasta_drive_id, (pc) => { miolo.style.width = pc + "%"; });
+          await api.inserir("gravacoes", { nome_lead: nome, data_reuniao: data, drive_file_id: id, nome_arquivo: nomeArquivo, tamanho_bytes: f.size });
+          msgEm(box, "ok", "Gravação enviada para o Drive: " + esc(nomeArquivo));
+          $("#f-grav").reset(); $("#g-data").value = hojeISO(); $("#g-info").textContent = "";
+          carregarGravacoes(vivo);
+        } catch (e) {
+          msgEm(box, "erro", esc(traduzErroGoogle(e)));
+        } finally { setTimeout(() => { barra.hidden = true; }, 1500); }
+      });
+    });
+    await carregarGravacoes(vivo);
+  };
+
+  function itemGravacao(r) {
+    return '<li class="item"><div class="item-corpo"><div class="item-titulo">' + esc(r.nome_arquivo) + "</div>" +
+      '<div class="item-linha">' + [r.nome_lead ? esc(r.nome_lead) : "", r.data_reuniao ? "reunião em " + fmtData(r.data_reuniao) : "", r.tamanho_bytes ? fmtTam(r.tamanho_bytes) : "", "enviada " + fmtQuando(r.criado_em)].filter(Boolean).join(" · ") + "</div></div>" +
+      '<div class="item-lado"><span class="etiqueta enviado">No Drive</span></div></li>';
+  }
+
+  async function carregarGravacoes(vivo) {
+    const rows = await api.listar("gravacoes", { igual: { user_id: S.perfil.user_id }, ordem: ["criado_em", "desc"], limite: 100 });
+    if (!vivo()) return;
+    $("#g-lista").innerHTML = rows.length ? '<ul class="lista">' + rows.map(itemGravacao).join("") + "</ul>" : '<div class="vazio">Nenhuma gravação enviada pelo app ainda.</div>';
+  }
+
+  function carregarScript(src) {
+    return new Promise((ok, falha) => {
+      if ($('script[src="' + src + '"]')) return ok();
+      const s = document.createElement("script");
+      s.src = src; s.async = true; s.onload = () => ok(); s.onerror = () => falha(new Error("Não consegui abrir o login do Google."));
+      document.head.appendChild(s);
+    });
+  }
+  async function tokenGoogle() {
+    if (S.tokenGoogle && S.tokenGoogle.vence > Date.now() + 60000) return S.tokenGoogle.token;
+    await carregarScript("https://accounts.google.com/gsi/client");
+    return new Promise((ok, falha) => {
+      const cliente = window.google.accounts.oauth2.initTokenClient({
+        client_id: C.googleClientId,
+        scope: "https://www.googleapis.com/auth/drive",
+        hint: S.perfil.email,
+        callback: (r) => {
+          if (r.error) return falha(new Error("google:" + r.error));
+          S.tokenGoogle = { token: r.access_token, vence: Date.now() + (Number(r.expires_in) || 3600) * 1000 };
+          ok(r.access_token);
+        },
+        error_callback: (e) => falha(new Error("google:" + (e && e.type || "popup"))),
+      });
+      cliente.requestAccessToken({ prompt: "" });
+    });
+  }
+  async function enviarParaDrive(arquivo, nome, pasta, progresso) {
+    if (api.demo) { // simula o envio
+      for (let i = 1; i <= 10; i++) { await new Promise((r) => setTimeout(r, 120)); progresso(i * 10); }
+      return "demo-" + Date.now();
+    }
+    const token = await tokenGoogle();
+    const tipo = arquivo.type || "application/octet-stream";
+    const ini = await fetch("https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&supportsAllDrives=true&fields=id", {
+      method: "POST",
+      headers: { Authorization: "Bearer " + token, "Content-Type": "application/json; charset=UTF-8", "X-Upload-Content-Type": tipo, "X-Upload-Content-Length": String(arquivo.size) },
+      body: JSON.stringify({ name: nome, parents: [pasta] }),
+    });
+    if (!ini.ok) throw new Error("drive:" + ini.status + ":" + (await ini.text()).slice(0, 300));
+    const destino = ini.headers.get("Location");
+    if (!destino) throw new Error("drive:sem-endereco");
+    return new Promise((ok, falha) => {
+      const x = new XMLHttpRequest();
+      x.open("PUT", destino);
+      x.setRequestHeader("Content-Type", tipo);
+      x.upload.onprogress = (e) => { if (e.lengthComputable) progresso(Math.round((e.loaded / e.total) * 100)); };
+      x.onload = () => {
+        if (x.status >= 200 && x.status < 300) { try { ok(JSON.parse(x.responseText).id); } catch (e) { falha(new Error("drive:resposta")); } }
+        else falha(new Error("drive:" + x.status + ":" + x.responseText.slice(0, 300)));
+      };
+      x.onerror = () => falha(new Error("Failed to fetch"));
+      x.send(arquivo);
+    });
+  }
+  function traduzErroGoogle(e) {
+    const m = String(e && e.message || e);
+    if (/google:(popup_closed|access_denied|popup)/.test(m)) return "O login do Google foi fechado ou recusado. Tente de novo e autorize o acesso ao Drive com o seu e-mail da empresa.";
+    if (/drive:404/.test(m)) return "Não achei a sua pasta de gravações no Drive (ou você não tem acesso a ela). Avise a gestão do time.";
+    if (/drive:403/.test(m)) return "O Google não deixou gravar na sua pasta. Confira se entrou com o e-mail da empresa e avise a gestão se continuar.";
+    if (/drive:401/.test(m)) { S.tokenGoogle = null; return "O acesso ao Google venceu. Tente enviar de novo."; }
+    if (/drive:/.test(m)) return "O Drive recusou o envio (" + m.replace(/^drive:/, "").slice(0, 120) + ").";
+    return traduzErro(e);
+  }
+
+  // ------------------------------------------------------------------
+  // Telas do gerente
+  // ------------------------------------------------------------------
+  telas.time = async (vivo) => {
+    const mes = S.mesTime || mesAtual();
+    const [perfis, pend, des, reun, rel, sinc] = await Promise.all([
+      api.listar("perfis", { ordem: ["nome", "asc"] }),
+      api.listar("pendencias_qualificacao", {}),
+      api.listar("desempenho", { igual: { periodo: mes } }),
+      api.listar("reunioes_anteriores", { desde: { data_reuniao: mes + "-01" }, ate: { data_reuniao: fimDoMes(mes) } }),
+      api.listar("relatorios_reuniao", { desde: { data_reuniao: mes + "-01" }, ate: { data_reuniao: fimDoMes(mes) } }),
+      api.listar("sincronizacoes", { ordem: ["rodou_em", "desc"], limite: 1 }),
+    ]);
+    if (!vivo()) return;
+    const time = perfis.filter((x) => x.ativo && (x.papel === "especialista" || x.nome_deep));
+    const conta = (rows, chave) => rows.reduce((m, r) => { m[r[chave]] = (m[r[chave]] || 0) + 1; return m; }, {});
+    const pendPor = conta(pend, "responsavel"), reuPor = conta(reun, "user_id"), relPor = conta(rel, "user_id");
+    const errosPor = conta(reun.concat(rel).filter((r) => r.status === "erro"), "user_id");
+    const desPor = Object.fromEntries(des.map((d) => [d.responsavel, d.dados || {}]));
+    const fotoDes = des.reduce((m, d) => (d.foto_em > m ? d.foto_em : m), "");
+    const v = (x) => (x === undefined || x === null ? "—" : fmtNum(x));
+    const ultima = sinc[0];
+    const totalPend = time.reduce((s, x) => s + (pendPor[x.nome_deep] || 0), 0);
+    const totalErros = Object.values(errosPor).reduce((a, b) => a + b, 0);
+
+    conteudo().innerHTML =
+      '<div class="secao"><div class="secao-topo"><h1>Time Online</h1>' +
+      '<label class="nota" style="margin:0">Mês <input type="month" id="t-mes" value="' + mes + '" max="' + mesAtual() + '" style="width:auto;min-height:0;padding:6px 8px"></label></div>' +
+      '<p class="nota">' + (ultima ? "Última atualização da ponte " + fmtQuando(ultima.rodou_em) + (ultima.ok ? "" : " (com aviso)") : "A ponte ainda não rodou nenhuma vez.") + "</p></div>" +
+      '<div class="secao">' + numeros([
+        [fmtNum(totalPend), "Falta qualificar (hoje, time todo)", { destaque: totalPend > 0 }],
+        [fmtNum(reun.length), "Reuniões antigas lançadas no app em " + nomeMes(mes)],
+        [fmtNum(rel.length), "Relatórios pós-reunião em " + nomeMes(mes)],
+        [fmtNum(totalErros), "Lançamentos com erro no envio", { ir: totalErros ? "ponte" : null, destaque: totalErros > 0 }],
+      ]) + "</div>" +
+      '<div class="secao"><div class="tabela-rolagem"><table><thead><tr>' +
+      '<th>Especialista</th><th class="num">Falta qualificar</th><th class="num">Leads</th><th class="num">Qualificados</th><th class="num">Reuniões (Deep)</th>' +
+      '<th class="num">Clientes antigos</th><th class="num">Pós-reunião (app)</th><th class="num">Gravações</th><th class="num">Vendas</th><th class="num">Erros</th>' +
+      "</tr></thead><tbody>" +
+      (time.length ? time.map((x) => {
+        const d = desPor[x.nome_deep] || {};
+        const pq = pendPor[x.nome_deep] || 0, er = errosPor[x.user_id] || 0;
+        return '<tr class="clicavel" data-pessoa="' + esc(x.user_id) + '"><td><b>' + esc(x.nome) + "</b></td>" +
+          '<td class="num' + (pq ? " alerta-num" : "") + '">' + (x.nome_deep ? fmtNum(pq) : "—") + "</td>" +
+          '<td class="num">' + v(d.leads) + '</td><td class="num">' + v(d.qualificados) + '</td><td class="num">' + v(d.reunioes_deep) + "</td>" +
+          '<td class="num">' + v(d.reunioes_antigos) + '</td><td class="num">' + fmtNum(relPor[x.user_id] || 0) + '</td><td class="num">' + v(d.gravacoes) + "</td>" +
+          '<td class="num">' + v(d.vendas) + '</td><td class="num' + (er ? " alerta-num" : "") + '">' + fmtNum(er) + "</td></tr>";
+      }).join("") : '<tr><td colspan="10" style="text-align:center;color:var(--suave)">Ninguém do time criou a conta ainda.</td></tr>') +
+      "</tbody></table></div>" +
+      '<p class="nota">Leads, qualificados, reuniões (Deep), clientes antigos, gravações e vendas vêm da ponte (mesmas bases do Dash Online)' +
+      (fotoDes ? ", foto " + fmtQuando(fotoDes) : "") + '. "—" = número ainda não chegou. Falta qualificar é a situação de hoje. Clique numa pessoa para ver os detalhes.</p></div>';
+    $("#t-mes").addEventListener("change", (e) => { if (e.target.value) { S.mesTime = e.target.value; ir("time"); } });
+    $$("tr[data-pessoa]").forEach((tr) => tr.addEventListener("click", () => ir("pessoa", tr.dataset.pessoa)));
+  };
+
+  telas.pessoa = async (vivo, userId) => {
+    const mes = S.mesTime || mesAtual();
+    const [pp] = await Promise.all([api.listar("perfis", { igual: { user_id: userId } })]);
+    const x = pp[0];
+    if (!x) { ir("time"); return; }
+    const [pend, des, reun, rel, grav] = await Promise.all([
+      x.nome_deep ? api.listar("pendencias_qualificacao", { igual: { responsavel: x.nome_deep }, ordem: ["entrada", "desc"] }) : [],
+      x.nome_deep ? api.listar("desempenho", { igual: { responsavel: x.nome_deep, periodo: mes } }) : [],
+      api.listar("reunioes_anteriores", { igual: { user_id: userId }, ordem: ["data_reuniao", "desc"], limite: 100 }),
+      api.listar("relatorios_reuniao", { igual: { user_id: userId }, ordem: ["data_reuniao", "desc"], limite: 100 }),
+      api.listar("gravacoes", { igual: { user_id: userId }, ordem: ["criado_em", "desc"], limite: 50 }),
+    ]);
+    if (!vivo()) return;
+    const secao = (titulo, n, corpo) => '<details class="secao cartao"' + (n ? " open" : "") + '><summary style="cursor:pointer"><h2 style="display:inline">' + titulo + '</h2> <span class="etiqueta neutra">' + fmtNum(n) + "</span></summary><div style=\"margin-top:12px\">" + corpo + "</div></details>";
+    conteudo().innerHTML =
+      '<div class="secao"><button class="link" data-ir="time">← Voltar para o time</button></div>' +
+      '<div class="secao"><h1>' + esc(x.nome) + '</h1><p class="nota">' + esc(x.email) + (x.nome_deep ? " · no Deep: " + esc(x.nome_deep) : " · sem nome do Deep ligado") + "</p></div>" +
+      '<div class="secao"><h2 style="margin-bottom:10px">Números de ' + nomeMes(mes) + "</h2>" + (x.nome_deep ? numerosDesempenho(des[0] && des[0].dados) : '<div class="vazio">Sem nome do Deep ligado: ajuste em Pessoas e convites.</div>') + "</div>" +
+      secao("Falta qualificar", pend.length, pend.length ? listaPendencias(pend) : '<div class="vazio">Nada pendente.</div>') +
+      secao("Relatórios pós-reunião", rel.length, rel.length ? '<ul class="lista">' + rel.map((r) => itemRelatorio(r, false)).join("") + "</ul>" : '<div class="vazio">Nenhum relatório.</div>') +
+      secao("Reuniões com clientes antigos (app)", reun.length, reun.length ? '<ul class="lista">' + reun.map((r) => itemReuniao(r, false)).join("") + "</ul>" : '<div class="vazio">Nenhuma reunião lançada pelo app.</div>') +
+      secao("Gravações enviadas pelo app", grav.length, grav.length ? '<ul class="lista">' + grav.map(itemGravacao).join("") + "</ul>" : '<div class="vazio">Nenhuma gravação enviada pelo app.</div>');
+  };
+
+  telas.pessoas = async (vivo) => {
+    const [conv, perfis] = await Promise.all([
+      api.listar("convites", { ordem: ["nome", "asc"] }),
+      api.listar("perfis", { ordem: ["nome", "asc"] }),
+    ]);
+    if (!vivo()) return;
+    const porEmail = Object.fromEntries(perfis.map((x) => [x.email, x]));
+    const emails = Array.from(new Set(conv.map((c) => c.email).concat(perfis.map((x) => x.email))));
+    const pessoas = emails.map((e) => {
+      const c = conv.find((k) => k.email === e) || {}, pf = porEmail[e];
+      return { email: e, conta: pf || null, ...c, ...(pf ? { nome: pf.nome, nome_planilha: pf.nome_planilha, nome_deep: pf.nome_deep, pasta_drive_id: pf.pasta_drive_id, papel: pf.papel } : {}) };
+    }).sort((a, b) => String(a.nome).localeCompare(String(b.nome), "pt-BR"));
+    const linkApp = location.origin + location.pathname;
+    const papelTxt = { especialista: "Especialista", gerente: "Gerente", admin: "Administração" };
+
+    conteudo().innerHTML =
+      '<div class="secao"><div class="secao-topo"><h1>Pessoas e convites</h1><button class="btn secundario pequeno" id="p-copiar">Copiar link do app</button></div>' +
+      '<p class="nota">Só entra no app quem tem convite. Cadastre o e-mail aqui e mande o link do app: a pessoa clica em "Primeiro acesso: criar minha conta" com esse mesmo e-mail.</p></div>' +
+      '<form class="cartao secao" id="f-conv" novalidate><h2 id="c-titulo" style="margin-bottom:12px">Novo convite</h2><div class="campos">' +
+      '<div class="campo"><label for="c-nome">Nome</label><input id="c-nome" required maxlength="80" placeholder="Nome Sobrenome"></div>' +
+      '<div class="campo"><label for="c-email">E-mail</label><input id="c-email" type="email" required maxlength="120"></div>' +
+      '<div class="campo"><label for="c-papel">Papel</label><select id="c-papel"><option value="especialista">Especialista</option><option value="gerente">Gerente</option><option value="admin">Administração</option></select></div>' +
+      '<div class="campo"><label for="c-deep">Nome no Deep</label><input id="c-deep" maxlength="80" placeholder="Igual ao responsável no Deep"><small>Liga pendências e números.</small></div>' +
+      '<div class="campo"><label for="c-plan">Nome na planilha de reuniões</label><input id="c-plan" maxlength="40" placeholder="NOME"><small>Como aparece na coluna A.</small></div>' +
+      '<div class="campo"><label for="c-pasta">Pasta de gravações no Drive</label><input id="c-pasta" maxlength="200" placeholder="Link ou ID da pasta"></div>' +
+      '</div><div class="acoes"><button class="btn" type="submit">Salvar convite</button><button class="btn secundario" type="button" id="c-limpar" hidden>Cancelar edição</button></div><div id="c-msg"></div></form>' +
+      '<div class="secao"><ul class="lista">' + pessoas.map((x) => {
+        const sit = !x.conta ? '<span class="etiqueta pendente">Convite (sem conta ainda)</span>'
+          : x.conta.ativo ? '<span class="etiqueta enviado">Conta ativa</span>' : '<span class="etiqueta erro">Desativado</span>';
+        const eu = x.conta && x.conta.user_id === S.perfil.user_id;
+        return '<li class="item"><div class="item-corpo"><div class="item-titulo">' + esc(x.nome || x.email) + "</div>" +
+          '<div class="item-linha">' + esc(x.email) + " · " + esc(papelTxt[x.papel] || x.papel || "") + "</div>" +
+          '<div class="item-linha">Deep: ' + (x.nome_deep ? esc(x.nome_deep) : "<i>não ligado</i>") + " · Planilha: " + (x.nome_planilha ? esc(x.nome_planilha) : "<i>não ligado</i>") + " · Pasta: " + (x.pasta_drive_id ? "ligada" : "<i>não ligada</i>") + "</div>" +
+          '</div><div class="item-lado">' + sit +
+          '<button class="btn pequeno secundario" data-editar="' + esc(x.email) + '">Editar</button>' +
+          (x.conta && !eu ? '<button class="btn pequeno ' + (x.conta.ativo ? "perigo" : "secundario") + '" data-ativo="' + esc(x.conta.user_id) + '" data-valor="' + (x.conta.ativo ? "0" : "1") + '">' + (x.conta.ativo ? "Desativar" : "Reativar") + "</button>" : "") +
+          "</div></li>";
+      }).join("") + "</ul></div>";
+
+    $("#p-copiar").addEventListener("click", async () => {
+      try { await navigator.clipboard.writeText(linkApp); aviso("Link copiado: " + linkApp); } catch (e) { prompt("Copie o link do app:", linkApp); }
+    });
+    const form = $("#f-conv"), box = $("#c-msg");
+    let editando = null;
+    const limpar = () => { form.reset(); editando = null; $("#c-email").readOnly = false; $("#c-papel").disabled = false; $("#c-titulo").textContent = "Novo convite"; $("#c-limpar").hidden = true; msgEm(box, "", ""); };
+    $("#c-limpar").addEventListener("click", limpar);
+    $$("[data-editar]").forEach((b) => b.addEventListener("click", () => {
+      const x = pessoas.find((k) => k.email === b.dataset.editar);
+      editando = x;
+      $("#c-nome").value = x.nome || ""; $("#c-email").value = x.email; $("#c-email").readOnly = true;
+      $("#c-papel").value = x.papel || "especialista";
+      $("#c-papel").disabled = !!(x.conta && x.conta.user_id === S.perfil.user_id);
+      $("#c-deep").value = x.nome_deep || ""; $("#c-plan").value = x.nome_planilha || ""; $("#c-pasta").value = x.pasta_drive_id || "";
+      $("#c-titulo").textContent = "Editar " + (x.nome || x.email); $("#c-limpar").hidden = false; msgEm(box, "", "");
+      form.scrollIntoView({ behavior: "smooth", block: "start" });
+    }));
+    $$("[data-ativo]").forEach((b) => b.addEventListener("click", async () => {
+      const ativar = b.dataset.valor === "1";
+      if (!ativar && !confirm("Desativar o acesso desta pessoa? Ela deixa de ver o app (os lançamentos continuam guardados).")) return;
+      await ocupado(b, async () => {
+        try { await api.atualizar("perfis", { user_id: b.dataset.ativo }, { ativo: ativar }); aviso(ativar ? "Acesso reativado." : "Acesso desativado."); ir("pessoas"); }
+        catch (e) { aviso(traduzErro(e)); }
+      });
+    }));
+    form.addEventListener("submit", async (ev) => {
+      ev.preventDefault();
+      let pasta = $("#c-pasta").value.trim();
+      const m = pasta.match(/folders\/([A-Za-z0-9_-]{10,})/) || pasta.match(/[?&]id=([A-Za-z0-9_-]{10,})/);
+      if (m) pasta = m[1];
+      const obj = {
+        email: $("#c-email").value.trim().toLowerCase(),
+        nome: $("#c-nome").value.trim(),
+        papel: $("#c-papel").value,
+        nome_deep: $("#c-deep").value.trim() || null,
+        nome_planilha: $("#c-plan").value.trim().toUpperCase() || null,
+        pasta_drive_id: pasta || null,
+      };
+      if (obj.nome.length < 2) return msgEm(box, "erro", "Escreva o nome.");
+      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(obj.email)) return msgEm(box, "erro", "Confira o e-mail.");
+      if (obj.pasta_drive_id && !/^[A-Za-z0-9_-]{10,}$/.test(obj.pasta_drive_id)) return msgEm(box, "erro", "Pasta do Drive: cole o link da pasta ou só o ID.");
+      if (!editando && pessoas.some((k) => k.email === obj.email)) return msgEm(box, "erro", "Este e-mail já está na lista. Use Editar.");
+      await ocupado($("#f-conv .btn"), async () => {
+        try {
+          await api.gravarConvite(obj);
+          const pf = editando && editando.conta;
+          if (pf) {
+            const mud = { nome: obj.nome, nome_deep: obj.nome_deep, nome_planilha: obj.nome_planilha, pasta_drive_id: obj.pasta_drive_id };
+            if (pf.user_id !== S.perfil.user_id) mud.papel = obj.papel;
+            await api.atualizar("perfis", { user_id: pf.user_id }, mud);
+          }
+          aviso(editando ? "Dados salvos." : "Convite salvo. Agora mande o link do app para a pessoa.");
+          ir("pessoas");
+        } catch (e) { msgEm(box, "erro", esc(traduzErro(e))); }
+      });
+    });
+  };
+
+  telas.ponte = async (vivo) => {
+    const [sinc, reunErr, relErr, reunPend, relPend, perfis] = await Promise.all([
+      api.listar("sincronizacoes", { ordem: ["rodou_em", "desc"], limite: 60 }),
+      api.listar("reunioes_anteriores", { igual: { status: "erro" }, ordem: ["criado_em", "desc"] }),
+      api.listar("relatorios_reuniao", { igual: { status: "erro" }, ordem: ["criado_em", "desc"] }),
+      api.listar("reunioes_anteriores", { igual: { status: "pendente" } }),
+      api.listar("relatorios_reuniao", { igual: { status: "pendente" } }),
+      api.listar("perfis", {}),
+    ]);
+    if (!vivo()) return;
+    const nome = Object.fromEntries(perfis.map((x) => [x.user_id, x.nome]));
+    const ultimaPor = {};
+    sinc.forEach((s) => { if (!ultimaPor[s.etapa]) ultimaPor[s.etapa] = s; });
+    const erros = reunErr.map((r) => ({ ...r, tipo: "Reunião antiga" })).concat(relErr.map((r) => ({ ...r, tipo: "Pós-reunião" })));
+    conteudo().innerHTML =
+      '<div class="secao"><h1>Atualizações</h1><p class="nota">A ponte roda no PC da empresa: leva as reuniões para a planilha e os feedbacks para o Deep, e traz as pendências e os números.</p></div>' +
+      '<div class="secao">' + numeros([
+        [fmtNum(reunPend.length + relPend.length), "Lançamentos esperando a próxima atualização"],
+        [fmtNum(erros.length), "Lançamentos com erro", { destaque: erros.length > 0 }],
+      ]) + "</div>" +
+      '<div class="secao"><h2 style="margin-bottom:10px">Última rodada de cada parte</h2>' +
+      (Object.keys(ultimaPor).length ? '<ul class="lista">' + Object.values(ultimaPor).map((s) =>
+        '<li class="item"><div class="item-corpo"><div class="item-titulo">' + esc(ETAPAS_PONTE[s.etapa] || s.etapa) + '</div><div class="item-linha">' + esc(s.detalhe || "") + "</div></div>" +
+        '<div class="item-lado"><span class="etiqueta ' + (s.ok ? "enviado" : "erro") + '">' + (s.ok ? "OK" : "Com aviso") + '</span><span class="item-linha">' + fmtQuando(s.rodou_em) + "</span></div></li>").join("") + "</ul>"
+        : '<div class="vazio">A ponte ainda não rodou nenhuma vez.</div>') + "</div>" +
+      (erros.length ? '<div class="secao"><h2 style="margin-bottom:10px">Lançamentos com erro</h2><ul class="lista">' + erros.map((r) =>
+        '<li class="item"><div class="item-corpo"><div class="item-titulo">' + esc(r.tipo) + " · " + esc(r.nome_lead) + '</div><div class="item-linha">' + esc(nome[r.user_id] || "") + " · reunião em " + fmtData(r.data_reuniao) + '</div><div class="item-linha" style="color:var(--erro)">' + esc(r.erro || "") + "</div></div></li>").join("") + "</ul></div>" : "") +
+      '<div class="secao"><h2 style="margin-bottom:10px">Histórico</h2>' +
+      (sinc.length ? '<div class="tabela-rolagem"><table><thead><tr><th>Quando</th><th>Parte</th><th>Situação</th><th>Detalhe</th></tr></thead><tbody>' +
+        sinc.map((s) => "<tr><td>" + new Date(s.rodou_em).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) + "</td><td>" + esc(ETAPAS_PONTE[s.etapa] || s.etapa) + "</td><td>" + (s.ok ? "OK" : '<span class="alerta-num">Aviso</span>') + '</td><td style="white-space:normal">' + esc(s.detalhe || "") + "</td></tr>").join("") +
+        "</tbody></table></div>" : '<div class="vazio">Nada ainda.</div>') + "</div>";
+  };
+
+  // ------------------------------------------------------------------
+  // Inicio
+  // ------------------------------------------------------------------
+  async function iniciar() {
+    // le o que veio no endereco ANTES do supabase limpar (links do e-mail)
+    const h = new URLSearchParams(location.hash.slice(1));
+    const q = new URLSearchParams(location.search);
+    const erroLink = h.get("error_description") || q.get("error_description");
+    const tipoLink = h.get("type");
+    if (tipoLink === "recovery") S.recuperando = true;
+
+    if (window.API_DEMO) { api = window.API_DEMO; $("#demo-faixa").hidden = false; }
+    else if (!window.supabase) { conteudo().innerHTML = '<div class="msg erro">Não consegui carregar o app. Confira a internet e recarregue a página.</div>'; return; }
+    else api = criarApiReal();
+
+    $("#btn-sair").addEventListener("click", () => api.sair());
+    $("#btn-gravacao").addEventListener("click", () => ir("gravacao"));
+
+    api.onAuth((ev) => {
+      if (ev === "PASSWORD_RECOVERY") { S.recuperando = true; telaNovaSenha(); }
+      if (ev === "SIGNED_OUT" && S.perfil) { S.perfil = null; telaEntrada(); }
+    });
+
+    let s = null;
+    try { s = await api.sessao(); } catch (e) { /* sem sessao */ }
+    if (erroLink) {
+      history.replaceState(null, "", location.pathname + location.search.replace(/[?&]error[^&]*/g, ""));
+      return telaEntrada(/expired|invalid/i.test(erroLink) ? "esqueci" : "entrar", ["erro", esc(traduzErro(erroLink.replace(/\+/g, " ")))]);
+    }
+    if (S.recuperando && s) return telaNovaSenha();
+    if (!s) return telaEntrada();
+    if (tipoLink === "signup" || tipoLink === "email_change") aviso(tipoLink === "signup" ? "E-mail confirmado. Bem-vindo(a)!" : "E-mail trocado.");
+    await carregarPerfil();
+  }
+
+  iniciar();
+})();
