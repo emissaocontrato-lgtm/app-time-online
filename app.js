@@ -179,7 +179,7 @@
     const titulos = { entrar: "Entrar", cadastrar: "Criar minha conta", esqueci: "Esqueci minha senha" };
     conteudo().innerHTML =
       '<div class="entrada">' +
-      '<div class="marca"><small>LAJE DE PEDRA</small><strong>Time Online</strong></div>' +
+      '<div class="marca"><img src="icones/aguia-topo.webp" alt="" width="96" height="96"><small>LAJE DE PEDRA</small><strong>Águias Online</strong></div>' +
       '<div class="cartao"><h2 style="margin-bottom:14px">' + titulos[modo] + "</h2>" +
       '<form id="f-entrada" novalidate>' +
       (modo === "cadastrar" ? '<p class="nota" style="margin:0">Use o e-mail em que a gestão liberou o seu acesso.</p>' : "") +
@@ -249,7 +249,7 @@
     S.gen++;
     $("#topo").hidden = true; $("#abas").hidden = true;
     conteudo().innerHTML =
-      '<div class="entrada"><div class="marca"><small>LAJE DE PEDRA</small><strong>Time Online</strong></div>' +
+      '<div class="entrada"><div class="marca"><img src="icones/aguia-topo.webp" alt="" width="96" height="96"><small>LAJE DE PEDRA</small><strong>Águias Online</strong></div>' +
       '<div class="cartao"><h2 style="margin-bottom:14px">Criar senha nova</h2><form id="f-senha" novalidate>' +
       '<div class="campo"><label for="n-senha">Senha nova</label><input id="n-senha" type="password" autocomplete="new-password" required><small>Pelo menos 8 caracteres, com letras e números.</small></div>' +
       '<div class="campo"><label for="n-senha2">Repita a senha nova</label><input id="n-senha2" type="password" autocomplete="new-password" required></div>' +

@@ -50,21 +50,28 @@ button, input, select, textarea { font: inherit; color: inherit; }
 /* ---------- topo e abas ---------- */
 .cabecalho { position: sticky; top: 0; z-index: 5; }
 .topo {
-  display: flex; align-items: center; gap: 10px;
-  padding: 10px 16px; padding-top: calc(10px + env(safe-area-inset-top));
+  display: flex; align-items: center; gap: 12px;
+  padding: 14px 16px; padding-top: calc(14px + env(safe-area-inset-top));
   background: #1f4e79; color: #fff;
 }
+.topo-aguia {
+  width: 56px; height: 56px; border-radius: 50%; object-fit: cover; flex-shrink: 0;
+  border: 2px solid rgba(255,255,255,.85); box-shadow: 0 2px 8px rgba(0,0,0,.3);
+}
 .topo-marca { display: flex; flex-direction: column; margin-right: auto; min-width: 0; }
-.topo-titulo { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.topo-sobre { font-size: 10px; letter-spacing: .12em; opacity: .75; }
-.topo-titulo { font-weight: 700; font-size: 17px; }
-.btn-gravacao {
+.topo-sobre { font-size: 11px; letter-spacing: .14em; opacity: .8; }
+.topo-titulo { font-weight: 700; font-size: 19px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.topo-acoes { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+.btn-topo {
   display: inline-flex; align-items: center; gap: 6px;
   background: #fff; color: #1f4e79; border: 0; border-radius: 999px;
   padding: 8px 14px; font-weight: 700; cursor: pointer;
 }
-.btn-gravacao svg { width: 18px; height: 18px; fill: currentColor; }
+.btn-topo svg { width: 18px; height: 18px; fill: currentColor; }
+.btn-instalar { background: #f5c542; color: #1d2433; }
 .btn-sair { background: transparent; border: 1px solid rgba(255,255,255,.45); color: #fff; border-radius: 8px; padding: 6px 10px; cursor: pointer; }
+.dica-ios { display: flex; gap: 10px; align-items: center; justify-content: space-between; background: #fdf3dc; color: #6b4a00; padding: 10px 16px; font-size: 14px; }
+.dica-ios button { background: none; border: 0; font-size: 18px; cursor: pointer; color: inherit; }
 
 .abas {
   display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none;
@@ -161,6 +168,7 @@ tbody tr.clicavel:hover { background: var(--marca-claro); }
 /* ---------- entrada ---------- */
 .entrada { max-width: 400px; margin: 7vh auto 0; padding: 0 16px; }
 .entrada .marca { text-align: center; margin-bottom: 18px; }
+.entrada .marca img { width: 96px; height: 96px; border-radius: 50%; object-fit: cover; display: block; margin: 0 auto 10px; box-shadow: 0 4px 14px rgba(0,0,0,.25); }
 .entrada .marca small { display: block; letter-spacing: .12em; color: var(--suave); font-size: 11px; }
 .entrada .marca strong { font-size: 24px; color: var(--marca); }
 .entrada form { display: flex; flex-direction: column; gap: 12px; }
@@ -179,8 +187,10 @@ tbody tr.clicavel:hover { background: var(--marca-claro); }
 .demo-faixa { background: var(--alerta-fundo); color: var(--alerta); text-align: center; font-size: 13px; padding: 6px 12px; font-weight: 600; }
 
 @media (max-width: 560px) {
-  .btn-gravacao span { display: none; }
-  .btn-gravacao { padding: 8px 10px; }
+  .btn-topo span { display: none; }
+  .btn-topo { padding: 9px; }
+  .topo-aguia { width: 48px; height: 48px; }
+  .topo-titulo { font-size: 17px; }
   .item { flex-wrap: wrap; }
   .item-lado { flex-direction: row; align-items: center; width: 100%; justify-content: flex-start; }
 }

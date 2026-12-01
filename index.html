@@ -4,25 +4,36 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#1f4e79">
-  <title>Time Online</title>
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Águias Online">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <title>Águias Online</title>
   <link rel="manifest" href="manifest.json">
-  <link rel="icon" href="icone.svg" type="image/svg+xml">
-  <link rel="apple-touch-icon" href="icone.svg">
-  <link rel="stylesheet" href="estilo.css?v=8f5deb89bd">
+  <link rel="icon" href="icones/aguia-64.png" type="image/png">
+  <link rel="apple-touch-icon" href="icones/aguia-apple.png">
+  <link rel="stylesheet" href="estilo.css?v=06e888aa25">
 </head>
 <body>
   <div class="cabecalho">
   <div class="demo-faixa" id="demo-faixa" hidden>Modo demonstração: dados de mentira, nada é gravado</div>
   <header class="topo" id="topo" hidden>
+    <img class="topo-aguia" src="icones/aguia-topo.webp" alt="" width="56" height="56">
     <div class="topo-marca">
       <span class="topo-sobre">LAJE DE PEDRA</span>
-      <span class="topo-titulo" id="topo-nome">Time Online</span>
+      <span class="topo-titulo" id="topo-nome">Águias Online</span>
     </div>
-    <button class="btn-gravacao" id="btn-conta" type="button" aria-label="Minha conta" title="Minha conta">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 12a4.5 4.5 0 1 0 0-9 4.5 4.5 0 0 0 0 9Zm0 2c-4.42 0-8 2.24-8 5v2h16v-2c0-2.76-3.58-5-8-5Z"/></svg>
-      <span>Minha conta</span>
-    </button>
-    <button class="btn-sair" id="btn-sair" type="button" title="Sair">Sair</button>
+    <div class="topo-acoes">
+      <button class="btn-topo btn-instalar" id="btn-instalar" type="button" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a1 1 0 0 1 1 1v8.59l2.3-2.3a1 1 0 1 1 1.4 1.42l-4 4a1 1 0 0 1-1.4 0l-4-4a1 1 0 1 1 1.4-1.42l2.3 2.3V4a1 1 0 0 1 1-1Zm-7 14a1 1 0 0 1 1 1v1h12v-1a1 1 0 1 1 2 0v2a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-2a1 1 0 0 1 1-1Z"/></svg>
+        <span>Instalar app</span>
+      </button>
+      <button class="btn-topo btn-conta" id="btn-conta" type="button" aria-label="Minha conta" title="Minha conta">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 12a4.5 4.5 0 1 0 0-9 4.5 4.5 0 0 0 0 9Zm0 2c-4.42 0-8 2.24-8 5v2h16v-2c0-2.76-3.58-5-8-5Z"/></svg>
+        <span>Minha conta</span>
+      </button>
+      <button class="btn-sair" id="btn-sair" type="button" title="Sair">Sair</button>
+    </div>
   </header>
 
   <nav class="abas" id="abas" hidden></nav>
@@ -35,8 +46,9 @@
   <div class="aviso" id="aviso" role="status" aria-live="polite" hidden></div>
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.min.js"></script>
-  <script src="config.js?v=8f5deb89bd"></script>
-  <script src="demo.js?v=8f5deb89bd"></script>
-  <script src="app.js?v=8f5deb89bd"></script>
+  <script src="config.js?v=06e888aa25"></script>
+  <script src="demo.js?v=06e888aa25"></script>
+  <script src="app.js?v=06e888aa25"></script>
+  <script src="pwa.js?v=06e888aa25"></script>
 </body>
 </html>
