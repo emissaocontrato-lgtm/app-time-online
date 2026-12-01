@@ -154,7 +154,7 @@
   // ------------------------------------------------------------------
   // Estado e utilitarios de tela
   // ------------------------------------------------------------------
-  const S = { perfil: null, gerente: false, especialista: false, tela: null, gen: 0, faltaQualificar: null, tokenGoogle: null };
+  const S = { periodo: null, perfil: null, gerente: false, especialista: false, tela: null, gen: 0, faltaQualificar: null, tokenGoogle: null };
   let api;
   const conteudo = () => $("#conteudo");
 
@@ -182,8 +182,52 @@
       (extra && extra.ir ? '<button type="button" class="numero' + (extra.destaque ? " destaque" : "") + '" data-ir="' + extra.ir + '">' : '<div class="numero' + (extra && extra.destaque ? " destaque" : "") + '">') +
       "<b>" + valor + "</b><span>" + rotulo + "</span>" + (extra && extra.ir ? "</button>" : "</div>")).join("") + "</div>";
   }
+  // ---- periodo escolhido (padrao: mes atual). Os numeros vem por DIA (tabela desempenho_dia) e o app soma.
+  const ZERO_DES = { leads: 0, qualificados: 0, em_branco: 0, reunioes_deep: 0, reunioes_antigos: 0, minutos_antigos: 0, gravacoes: 0, vendas: 0, vgv: 0 };
+  const fmtDia = (iso) => iso.slice(8, 10) + "/" + iso.slice(5, 7) + "/" + iso.slice(0, 4);
+  const periodoPadrao = () => { const h = hojeISO(); return { de: h.slice(0, 7) + "-01", ate: h }; };
+  function rotuloPeriodo(pr) {
+    const h = hojeISO();
+    if (pr.de === h.slice(0, 7) + "-01" && pr.ate === h) return nomeMes(h.slice(0, 7));
+    if (pr.de.slice(8) === "01" && pr.ate === fimDoMes(pr.de.slice(0, 7))) return nomeMes(pr.de.slice(0, 7));
+    return fmtDia(pr.de) + " a " + fmtDia(pr.ate);
+  }
+  function periodoHtml() {
+    const pr = S.periodo, h = hojeISO();
+    return '<div class="periodo"><select id="p-rapido" aria-label="Escolher período"><option value="">Período…</option>' +
+      '<option value="mes">Este mês</option><option value="mes-ant">Mês passado</option><option value="7">Últimos 7 dias</option>' +
+      '<option value="30">Últimos 30 dias</option><option value="ano">Este ano</option></select>' +
+      '<input type="date" id="p-de" aria-label="De" value="' + pr.de + '" min="2026-01-01" max="' + h + '">' +
+      '<span>até</span><input type="date" id="p-ate" aria-label="Até" value="' + pr.ate + '" min="2026-01-01" max="' + h + '"></div>';
+  }
+  function ligarPeriodo(recarregar) {
+    const aplicar = (de, ate) => {
+      if (!de || !ate) return;
+      if (de > ate) [de, ate] = [ate, de];
+      S.periodo = { de, ate };
+      recarregar();
+    };
+    const isoD = (x) => x.getFullYear() + "-" + pad(x.getMonth() + 1) + "-" + pad(x.getDate());
+    $("#p-rapido").addEventListener("change", (e) => {
+      const v = e.target.value, h = hojeISO(), d = new Date(h + "T12:00:00");
+      if (v === "mes") aplicar(h.slice(0, 7) + "-01", h);
+      else if (v === "mes-ant") { const ym = isoD(new Date(d.getFullYear(), d.getMonth() - 1, 1)).slice(0, 7); aplicar(ym + "-01", fimDoMes(ym)); }
+      else if (v === "7" || v === "30") { const a = new Date(d); a.setDate(a.getDate() - (Number(v) - 1)); aplicar(isoD(a), h); }
+      else if (v === "ano") aplicar(h.slice(0, 4) + "-01-01", h);
+    });
+    $("#p-de").addEventListener("change", (e) => aplicar(e.target.value, $("#p-ate").value));
+    $("#p-ate").addEventListener("change", (e) => aplicar($("#p-de").value, e.target.value));
+  }
+  function somarDias(rows) {
+    const t = { ...ZERO_DES };
+    rows.forEach((r) => Object.entries(r.dados || {}).forEach(([k, v]) => { if (typeof v === "number") t[k] = (t[k] || 0) + v; }));
+    t.vgv = Math.round((t.vgv || 0) * 100) / 100;
+    return t;
+  }
+  const ultimaFoto = (rows) => rows.reduce((m, r) => (r.foto_em > m ? r.foto_em : m), "");
+
   function numerosDesempenho(dados) {
-    if (!dados) return '<div class="vazio">Os números deste mês ainda não chegaram. A ponte manda uma foto por dia.</div>';
+    if (!dados) return '<div class="vazio">Os números ainda não chegaram. A ponte atualiza ao longo do dia.</div>';
     const conhecidas = DESEMPENHO.filter(([k]) => dados[k] !== undefined && dados[k] !== null)
       .map(([k, rot, fmt]) => [fmt ? fmt(dados[k]) : fmtNum(dados[k]), rot]);
     const outras = Object.keys(dados).filter((k) => !DESEMPENHO.some(([c]) => c === k) && typeof dados[k] !== "object")
@@ -319,6 +363,7 @@
       return telaErroGeral(rows.length ? "Seu acesso ao app foi desativado. Fale com a gestão do time." : "Sua conta não está ligada a um convite. Fale com a gestão do time.");
     }
     S.perfil = rows[0];
+    S.periodo = S.periodo || periodoPadrao();
     S.gerente = ["gerente", "admin"].includes(S.perfil.papel);
     S.especialista = !S.gerente || !!S.perfil.nome_deep;
     $("#topo").hidden = false;
@@ -400,29 +445,31 @@
   const telas = {};
 
   telas.inicio = async (vivo) => {
-    const p = S.perfil, mes = mesAtual();
+    const p = S.perfil, pr = S.periodo;
     const [pend, reun, rel, des] = await Promise.all([
       p.nome_deep ? api.listar("pendencias_qualificacao", { igual: { responsavel: p.nome_deep } }) : [],
-      api.listar("reunioes_anteriores", { igual: { user_id: p.user_id }, desde: { data_reuniao: mes + "-01" }, ate: { data_reuniao: fimDoMes(mes) } }),
-      api.listar("relatorios_reuniao", { igual: { user_id: p.user_id }, desde: { data_reuniao: mes + "-01" }, ate: { data_reuniao: fimDoMes(mes) } }),
-      p.nome_deep ? api.listar("desempenho", { igual: { responsavel: p.nome_deep, periodo: mes } }) : [],
+      api.listar("reunioes_anteriores", { igual: { user_id: p.user_id }, desde: { data_reuniao: pr.de }, ate: { data_reuniao: pr.ate } }),
+      api.listar("relatorios_reuniao", { igual: { user_id: p.user_id }, desde: { data_reuniao: pr.de }, ate: { data_reuniao: pr.ate } }),
+      p.nome_deep ? api.listar("desempenho_dia", { igual: { responsavel: p.nome_deep }, desde: { dia: pr.de }, ate: { dia: pr.ate } }) : [],
     ]);
     if (!vivo()) return;
     S.faltaQualificar = pend.length; atualizarContador();
     const comErro = reun.filter((r) => r.status === "erro" || r.deep_status === "erro").length + rel.filter((r) => r.status === "erro").length;
-    const foto = des[0] ? des[0].foto_em : pend[0] ? pend[0].foto_em : null;
+    const foto = ultimaFoto(des) || (pend[0] ? pend[0].foto_em : null);
     conteudo().innerHTML =
       '<div class="secao"><h1>Olá, ' + esc(primeiroNome(p.nome)) + "!</h1>" +
-      '<p class="nota">Resumo de ' + nomeMes(mes) + (foto ? " · números do Deep atualizados " + fmtQuando(foto) : "") + "</p></div>" +
+      '<p class="nota">Resumo de <b>' + rotuloPeriodo(pr) + "</b>" + (foto ? " · números atualizados " + fmtQuando(foto) : "") + "</p>" + periodoHtml() + "</div>" +
       '<div class="secao">' + numeros([
         [fmtNum(pend.length), "Falta qualificar", { ir: "qualificar", destaque: pend.length > 0 }],
-        [fmtNum(reun.length), "Reuniões lançadas no mês", { ir: "reunioes" }],
+        [fmtNum(reun.length), "Reuniões lançadas no período", { ir: "reunioes" }],
       ].concat(comErro ? [[fmtNum(comErro), "Lançamentos com erro no envio", { destaque: true }]] : [])) + "</div>" +
       '<div class="secao"><div class="acoes" style="margin-top:0">' +
       '<button class="btn" data-ir="reunioes">Lançar reunião</button>' +
       '<button class="btn secundario" data-ir="gravacao">Enviar gravação</button></div></div>' +
-      '<div class="secao"><div class="secao-topo"><h2>Meus números em ' + nomeMes(mes) + "</h2></div>" +
-      (p.nome_deep ? numerosDesempenho(des[0] && des[0].dados) : '<div class="vazio">Seu nome no Deep ainda não foi ligado ao app. Avise a gestão.</div>') + "</div>";
+      '<div class="secao"><div class="secao-topo"><h2>Meus números em ' + rotuloPeriodo(pr) + "</h2></div>" +
+      (p.nome_deep ? numerosDesempenho(somarDias(des)) : '<div class="vazio">Seu nome no Deep ainda não foi ligado ao app. Avise a gestão.</div>') +
+      '<p class="nota">Falta qualificar é a situação de hoje. Os outros números são do período escolhido.</p></div>';
+    ligarPeriodo(() => ir("inicio"));
   };
 
   telas.qualificar = async (vivo) => {
@@ -731,13 +778,13 @@
   // Telas do gerente
   // ------------------------------------------------------------------
   telas.time = async (vivo) => {
-    const mes = S.mesTime || mesAtual();
+    const pr = S.periodo;
     const [perfis, pend, des, reun, rel, sinc, conv] = await Promise.all([
       api.listar("perfis", { ordem: ["nome", "asc"] }),
       api.listar("pendencias_qualificacao", {}),
-      api.listar("desempenho", { igual: { periodo: mes } }),
-      api.listar("reunioes_anteriores", { desde: { data_reuniao: mes + "-01" }, ate: { data_reuniao: fimDoMes(mes) } }),
-      api.listar("relatorios_reuniao", { desde: { data_reuniao: mes + "-01" }, ate: { data_reuniao: fimDoMes(mes) } }),
+      api.listar("desempenho_dia", { desde: { dia: pr.de }, ate: { dia: pr.ate } }),
+      api.listar("reunioes_anteriores", { desde: { data_reuniao: pr.de }, ate: { data_reuniao: pr.ate } }),
+      api.listar("relatorios_reuniao", { desde: { data_reuniao: pr.de }, ate: { data_reuniao: pr.ate } }),
       api.listar("sincronizacoes", { ordem: ["rodou_em", "desc"], limite: 1 }),
       api.listar("convites", { ordem: ["nome", "asc"] }),
     ]);
@@ -751,8 +798,10 @@
     const conta = (rows, chave) => rows.reduce((m, r) => { m[r[chave]] = (m[r[chave]] || 0) + 1; return m; }, {});
     const pendPor = conta(pend, "responsavel"), reuPor = conta(reun, "user_id"), relPor = conta(rel, "user_id");
     const errosPor = conta(reun.concat(rel).filter((r) => r.status === "erro" || r.deep_status === "erro"), "user_id");
-    const desPor = Object.fromEntries(des.map((d) => [d.responsavel, d.dados || {}]));
-    const fotoDes = des.reduce((m, d) => (d.foto_em > m ? d.foto_em : m), "");
+    const desPor = {};
+    des.forEach((d) => { (desPor[d.responsavel] = desPor[d.responsavel] || []).push(d); });
+    Object.keys(desPor).forEach((k) => { desPor[k] = somarDias(desPor[k]); });
+    const fotoDes = ultimaFoto(des);
     const v = (x) => (x === undefined || x === null ? "—" : fmtNum(x));
     const ultima = sinc[0];
     const totalPend = time.reduce((s, x) => s + (pendPor[x.nome_deep] || 0), 0);
@@ -762,11 +811,11 @@
 
     conteudo().innerHTML =
       '<div class="secao"><div class="secao-topo"><h1>Time Online</h1>' +
-      '<label class="nota" style="margin:0">Mês <input type="month" id="t-mes" value="' + mes + '" max="' + mesAtual() + '" style="width:auto;min-height:0;padding:6px 8px"></label></div>' +
+      "</div>" + '<p class="nota">Período: <b>' + rotuloPeriodo(pr) + "</b></p>" + periodoHtml() +
       '<p class="nota">' + (ultima ? "Última atualização da ponte " + fmtQuando(ultima.rodou_em) + (ultima.ok ? "" : " (com aviso)") : "A ponte ainda não rodou nenhuma vez.") + "</p></div>" +
       '<div class="secao">' + numeros([
         [fmtNum(totalPend), "Falta qualificar (hoje, time todo)", { destaque: totalPend > 0 }],
-        [fmtNum(reun.length), "Reuniões lançadas no app em " + nomeMes(mes)],
+        [fmtNum(reun.length), "Reuniões lançadas no app no período"],
         [fmtNum(totalErros), "Lançamentos com erro no envio", { ir: totalErros ? "ponte" : null, destaque: totalErros > 0 }],
       ]) + "</div>" +
       '<div class="secao"><div class="tabela-rolagem"><table><thead><tr>' +
@@ -774,7 +823,7 @@
       '<th class="num">Clientes antigos</th><th class="num">Reuniões (app)</th><th class="num">Gravações</th><th class="num">Vendas</th><th class="num">Erros</th>' +
       "</tr></thead><tbody>" +
       (time.length ? time.map((x) => {
-        const d = desPor[x.nome_deep] || {};
+        const d = x.nome_deep ? desPor[x.nome_deep] || { ...ZERO_DES } : {};
         const pq = pendPor[x.nome_deep] || 0, er = errosPor[x.user_id] || 0;
         return '<tr class="clicavel" data-pessoa="' + esc(x.chave || x.user_id) + '"><td><span class="pessoa-nome">' + avatarHtml(x.nome, fotos[x.user_id], 30) + "<b>" + esc(x.nome) + "</b></span>" +
           (x.semConta ? ' <span class="etiqueta neutra">sem conta</span>' : "") + "</td>" +
@@ -786,12 +835,12 @@
       "</tbody></table></div>" +
       '<p class="nota">Leads, qualificados, reuniões (Deep), clientes antigos, gravações e vendas vêm da ponte (mesmas bases do Dash Online)' +
       (fotoDes ? ", foto " + fmtQuando(fotoDes) : "") + '. "—" = número ainda não chegou. Falta qualificar é a situação de hoje. Clique numa pessoa para ver os detalhes.</p></div>';
-    $("#t-mes").addEventListener("change", (e) => { if (e.target.value) { S.mesTime = e.target.value; ir("time"); } });
+    ligarPeriodo(() => ir("time"));
     $$("tr[data-pessoa]").forEach((tr) => tr.addEventListener("click", () => ir("pessoa", tr.dataset.pessoa)));
   };
 
   telas.pessoa = async (vivo, userId) => {
-    const mes = S.mesTime || mesAtual();
+    const pr = S.periodo;
     const soConvite = String(userId || "").startsWith("c:");
     const pp = soConvite ? await api.listar("convites", { igual: { email: userId.slice(2) } })
                          : await api.listar("perfis", { igual: { user_id: userId } });
@@ -800,7 +849,7 @@
     const semApp = () => [];
     const [pend, des, reun, rel, grav] = await Promise.all([
       x.nome_deep ? api.listar("pendencias_qualificacao", { igual: { responsavel: x.nome_deep }, ordem: ["entrada", "desc"] }) : [],
-      x.nome_deep ? api.listar("desempenho", { igual: { responsavel: x.nome_deep, periodo: mes } }) : [],
+      x.nome_deep ? api.listar("desempenho_dia", { igual: { responsavel: x.nome_deep }, desde: { dia: pr.de }, ate: { dia: pr.ate } }) : [],
       soConvite ? semApp() : api.listar("reunioes_anteriores", { igual: { user_id: userId }, ordem: ["data_reuniao", "desc"], limite: 100 }),
       soConvite ? semApp() : api.listar("relatorios_reuniao", { igual: { user_id: userId }, ordem: ["data_reuniao", "desc"], limite: 100 }),
       soConvite ? semApp() : api.listar("gravacoes", { igual: { user_id: userId }, ordem: ["criado_em", "desc"], limite: 50 }),
@@ -813,11 +862,12 @@
       '<div class="secao"><button class="link" data-ir="time">← Voltar para o time</button></div>' +
       '<div class="secao ficha-topo">' + avatarHtml(x.nome, fotoX, 72) + '<div><h1>' + esc(x.nome) + '</h1><p class="nota">' + esc(x.email) + (x.nome_deep ? " · no Deep: " + esc(x.nome_deep) : " · sem nome do Deep ligado") +
       (soConvite ? " · ainda sem conta no app (" + (x.liberado ? "acesso liberado" : "acesso travado") + ")" : "") + "</p></div></div>" +
-      '<div class="secao"><h2 style="margin-bottom:10px">Números de ' + nomeMes(mes) + "</h2>" + (x.nome_deep ? numerosDesempenho(des[0] && des[0].dados) : '<div class="vazio">Sem nome do Deep ligado: ajuste em Pessoas e convites.</div>') + "</div>" +
+      '<div class="secao"><h2 style="margin-bottom:6px">Números de ' + rotuloPeriodo(pr) + "</h2>" + periodoHtml() + (x.nome_deep ? numerosDesempenho(somarDias(des)) : '<div class="vazio">Sem nome do Deep ligado: ajuste em Pessoas e convites.</div>') + "</div>" +
       secao("Falta qualificar", pend.length, pend.length ? listaPendencias(pend) : '<div class="vazio">Nada pendente.</div>') +
       secao("Reuniões lançadas no app", reun.length, reun.length ? '<ul class="lista">' + reun.map((r) => itemReuniao(r, false)).join("") + "</ul>" : '<div class="vazio">Nenhuma reunião lançada pelo app.</div>') +
       (rel.length ? secao("Relatórios pós-reunião (antigos)", rel.length, '<ul class="lista">' + rel.map((r) => itemRelatorio(r, false)).join("") + "</ul>") : "") +
       secao("Gravações enviadas pelo app", grav.length, grav.length ? '<ul class="lista">' + grav.map(itemGravacao).join("") + "</ul>" : '<div class="vazio">Nenhuma gravação enviada pelo app.</div>');
+    ligarPeriodo(() => ir("pessoa", userId));
   };
 
   telas.pessoas = async (vivo) => {

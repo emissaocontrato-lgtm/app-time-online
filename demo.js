@@ -74,13 +74,24 @@
     { id: 4, etapa: "desempenho", ok: true, detalhe: "5 especialistas, mês " + mes, rodou_em: agora(42) },
   ];
 
-  const T = { perfis, pendencias_qualificacao: pendencias, desempenho, reunioes_anteriores, relatorios_reuniao, gravacoes, convites, sincronizacoes };
+  // numeros por dia: espalha os totais do mes pelos dias (para testar a escolha de periodo)
+  const desempenho_dia = [];
+  const hojeD = new Date();
+  desempenho.forEach((m) => {
+    for (let i = 0; i < hojeD.getDate(); i++) {
+      const dados = {};
+      Object.entries(m.dados).forEach(([k, v]) => { dados[k] = Math.floor(v / hojeD.getDate()) + (i < v % hojeD.getDate() ? 1 : 0); });
+      if (dados.vgv) dados.vgv = i === 0 ? m.dados.vgv : 0;
+      desempenho_dia.push({ responsavel: m.responsavel, dia: d(hojeD.getDate() - 1 - i), dados, foto_em: m.foto_em });
+    }
+  });
+  const T = { perfis, pendencias_qualificacao: pendencias, desempenho, desempenho_dia, reunioes_anteriores, relatorios_reuniao, gravacoes, convites, sincronizacoes };
   const gerente = eu.papel !== "especialista";
   const visivel = (tab, r) => {
     if (gerente) return true;
     if (tab === "perfis") return r.user_id === eu.user_id;
     if (tab === "convites" || tab === "sincronizacoes") return false;
-    if (tab === "pendencias_qualificacao" || tab === "desempenho") return r.responsavel === eu.nome_deep;
+    if (tab === "pendencias_qualificacao" || tab === "desempenho" || tab === "desempenho_dia") return r.responsavel === eu.nome_deep;
     return r.user_id === eu.user_id;
   };
   const espera = (v) => new Promise((ok) => setTimeout(() => ok(JSON.parse(JSON.stringify(v))), 120));

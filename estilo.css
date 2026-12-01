@@ -207,3 +207,9 @@ tbody tr.clicavel:hover { background: var(--marca-claro); }
 .ficha-topo { display: flex; align-items: center; gap: 16px; }
 .foto-linha { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; }
 @media (max-width: 560px) { .btn-conta { padding: 3px; } }
+
+/* ---------- escolha de periodo ---------- */
+.periodo { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
+.periodo select, .periodo input { width: auto; min-height: 38px; padding: 6px 10px; }
+.periodo span { color: var(--suave); font-size: 14px; }
+@media (max-width: 560px) { .periodo select { flex: 1 1 100%; } .periodo input { flex: 1 1 40%; } }
