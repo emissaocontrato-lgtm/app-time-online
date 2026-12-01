@@ -1,4 +1,4 @@
-// App do Time Online - Laje de Pedra
+// Águias Online (App do Time Online) - Laje de Pedra
 // Front-end estatico (GitHub Pages). Dados no Supabase, protegidos por RLS:
 // cada especialista ve so o que e dele; gerente ve tudo.
 // A "ponte" (script no PC) leva reunioes para a planilha, feedbacks para o
@@ -109,7 +109,7 @@
   function traduzErro(e) {
     const m = String((e && (e.message || e.error_description || e)) || "");
     if (/invalid login credentials/i.test(m)) return "E-mail ou senha incorretos.";
-    if (/email not confirmed/i.test(m)) return "Seu e-mail ainda não foi confirmado. Abra o e-mail \"Confirme seu e-mail - App do Time Online\" (olhe também no spam) e clique no botão.";
+    if (/email not confirmed/i.test(m)) return "Seu e-mail ainda não foi confirmado. Abra o e-mail \"Confirme seu e-mail - Águias Online\" (olhe também no spam) e clique no botão.";
     if (/SEM_CONVITE|database error saving new user/i.test(m)) return "Este e-mail não foi liberado para o app. Peça o convite para a gestão do time (tem que ser o mesmo e-mail).";
     if (/already registered|already been registered/i.test(m)) return "Já existe uma conta com este e-mail. Use \"Entrar\" ou \"Esqueci minha senha\".";
     if (/password should|weak password|password.*(characters|contain)/i.test(m)) return "A senha precisa ter pelo menos 8 caracteres, com letras e números.";
@@ -833,12 +833,12 @@
     // convite pronto: link que ja abre "Criar minha conta" com o e-mail preenchido
     const convite = (x) => {
       const link = linkApp + "?cadastro=" + encodeURIComponent(x.email);
-      const assunto = "Seu acesso ao App do Time Online - Laje de Pedra";
+      const assunto = "Seu acesso ao app Águias Online - Laje de Pedra";
       const corpo = "Olá, " + primeiroNome(x.nome) + "!\n\n" +
-        "Seu acesso ao App do Time Online da Laje de Pedra foi liberado.\n\n" +
+        "Seu acesso ao app Águias Online da Laje de Pedra foi liberado.\n\n" +
         "1. Abra este link (no celular ou no computador):\n" + link + "\n\n" +
         "2. Confira o seu e-mail (" + x.email + ") e crie a sua senha: pelo menos 8 caracteres, com letras e números.\n\n" +
-        "3. Vai chegar um e-mail \"Confirme seu e-mail - App do Time Online\" (olhe também no spam). Clique no botão dele.\n\n" +
+        "3. Vai chegar um e-mail \"Confirme seu e-mail - Águias Online\" (olhe também no spam). Clique no botão dele.\n\n" +
         "Pronto: depois é só entrar com o seu e-mail e a sua senha. No celular, dá para adicionar o app à tela inicial pelo menu do navegador.\n\n" +
         "Qualquer dúvida, me chame.";
       return { assunto, corpo, link };
