@@ -122,8 +122,8 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--marca); out
   background: var(--marca); color: #fff; min-height: 42px;
   text-decoration: none; display: inline-flex; align-items: center; justify-content: center;
 }
-:root[data-theme="dark"] .btn { color: #0f1620; }
-@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .btn { color: #0f1620; } }
+:root[data-theme="dark"] .btn:not(.secundario):not(.perigo) { color: #0f1620; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .btn:not(.secundario):not(.perigo) { color: #0f1620; } }
 .btn:disabled { opacity: .55; cursor: wait; }
 .btn.secundario { background: var(--marca-claro); color: var(--marca); }
 .btn.perigo { background: var(--erro-fundo); color: var(--erro); }
@@ -192,7 +192,7 @@ tbody tr.clicavel:hover { background: var(--marca-claro); }
   .topo-aguia { width: 48px; height: 48px; }
   .topo-titulo { font-size: 17px; }
   .item { flex-wrap: wrap; }
-  .item-lado { flex-direction: row; align-items: center; width: 100%; justify-content: flex-start; }
+  .item-lado { flex-direction: row; flex-wrap: wrap; align-items: center; width: 100%; justify-content: flex-start; }
 }
 
 .mostrar-senha { display: flex; gap: 8px; align-items: center; font-size: 14px; color: var(--suave); cursor: pointer; }
@@ -213,3 +213,16 @@ tbody tr.clicavel:hover { background: var(--marca-claro); }
 .periodo select, .periodo input { width: auto; min-height: 38px; padding: 6px 10px; }
 .periodo span { color: var(--suave); font-size: 14px; }
 @media (max-width: 560px) { .periodo select { flex: 1 1 100%; } .periodo input { flex: 1 1 40%; } }
+
+/* ---------- celular: nada passa da largura da tela ---------- */
+html, body { max-width: 100%; overflow-x: hidden; }
+.item-corpo, .item-texto, .item-linha { min-width: 0; }
+.etiqueta { white-space: normal; }
+@media (max-width: 560px) {
+  .conteudo { padding: 14px 12px; }
+  .cartao { padding: 14px; }
+  .acoes .btn { flex: 1 1 auto; }
+  .secao-topo { gap: 6px; }
+  .topo { gap: 10px; padding-left: 12px; padding-right: 12px; }
+  .topo-acoes { gap: 6px; }
+}
