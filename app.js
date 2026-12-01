@@ -686,16 +686,22 @@
   // ------------------------------------------------------------------
   telas.time = async (vivo) => {
     const mes = S.mesTime || mesAtual();
-    const [perfis, pend, des, reun, rel, sinc] = await Promise.all([
+    const [perfis, pend, des, reun, rel, sinc, conv] = await Promise.all([
       api.listar("perfis", { ordem: ["nome", "asc"] }),
       api.listar("pendencias_qualificacao", {}),
       api.listar("desempenho", { igual: { periodo: mes } }),
       api.listar("reunioes_anteriores", { desde: { data_reuniao: mes + "-01" }, ate: { data_reuniao: fimDoMes(mes) } }),
       api.listar("relatorios_reuniao", { desde: { data_reuniao: mes + "-01" }, ate: { data_reuniao: fimDoMes(mes) } }),
       api.listar("sincronizacoes", { ordem: ["rodou_em", "desc"], limite: 1 }),
+      api.listar("convites", { ordem: ["nome", "asc"] }),
     ]);
     if (!vivo()) return;
-    const time = perfis.filter((x) => x.ativo && (x.papel === "especialista" || x.nome_deep));
+    // quem ja tem conta + quem so tem convite (cadastrado, ainda sem conta: aparece com os numeros do Deep)
+    const comConta = new Set(perfis.map((x) => x.email));
+    const time = perfis.filter((x) => x.ativo && (x.papel === "especialista" || x.nome_deep))
+      .concat(conv.filter((c) => !comConta.has(c.email) && (c.papel === "especialista" || c.nome_deep))
+        .map((c) => ({ ...c, user_id: null, semConta: true, chave: "c:" + c.email })))
+      .sort((a, b) => String(a.nome).localeCompare(String(b.nome), "pt-BR"));
     const conta = (rows, chave) => rows.reduce((m, r) => { m[r[chave]] = (m[r[chave]] || 0) + 1; return m; }, {});
     const pendPor = conta(pend, "responsavel"), reuPor = conta(reun, "user_id"), relPor = conta(rel, "user_id");
     const errosPor = conta(reun.concat(rel).filter((r) => r.status === "erro" || r.deep_status === "erro"), "user_id");
@@ -722,12 +728,13 @@
       (time.length ? time.map((x) => {
         const d = desPor[x.nome_deep] || {};
         const pq = pendPor[x.nome_deep] || 0, er = errosPor[x.user_id] || 0;
-        return '<tr class="clicavel" data-pessoa="' + esc(x.user_id) + '"><td><b>' + esc(x.nome) + "</b></td>" +
+        return '<tr class="clicavel" data-pessoa="' + esc(x.chave || x.user_id) + '"><td><b>' + esc(x.nome) + "</b>" +
+          (x.semConta ? ' <span class="etiqueta neutra">sem conta</span>' : "") + "</td>" +
           '<td class="num' + (pq ? " alerta-num" : "") + '">' + (x.nome_deep ? fmtNum(pq) : "—") + "</td>" +
           '<td class="num">' + v(d.leads) + '</td><td class="num">' + v(d.qualificados) + '</td><td class="num">' + v(d.reunioes_deep) + "</td>" +
           '<td class="num">' + v(d.reunioes_antigos) + '</td><td class="num">' + fmtNum(reuPor[x.user_id] || 0) + '</td><td class="num">' + v(d.gravacoes) + "</td>" +
           '<td class="num">' + v(d.vendas) + '</td><td class="num' + (er ? " alerta-num" : "") + '">' + fmtNum(er) + "</td></tr>";
-      }).join("") : '<tr><td colspan="10" style="text-align:center;color:var(--suave)">Ninguém do time criou a conta ainda.</td></tr>') +
+      }).join("") : '<tr><td colspan="10" style="text-align:center;color:var(--suave)">Ninguém do time cadastrado ainda. Cadastre em Pessoas e convites.</td></tr>') +
       "</tbody></table></div>" +
       '<p class="nota">Leads, qualificados, reuniões (Deep), clientes antigos, gravações e vendas vêm da ponte (mesmas bases do Dash Online)' +
       (fotoDes ? ", foto " + fmtQuando(fotoDes) : "") + '. "—" = número ainda não chegou. Falta qualificar é a situação de hoje. Clique numa pessoa para ver os detalhes.</p></div>';
@@ -737,21 +744,25 @@
 
   telas.pessoa = async (vivo, userId) => {
     const mes = S.mesTime || mesAtual();
-    const [pp] = await Promise.all([api.listar("perfis", { igual: { user_id: userId } })]);
+    const soConvite = String(userId || "").startsWith("c:");
+    const pp = soConvite ? await api.listar("convites", { igual: { email: userId.slice(2) } })
+                         : await api.listar("perfis", { igual: { user_id: userId } });
     const x = pp[0];
     if (!x) { ir("time"); return; }
+    const semApp = () => [];
     const [pend, des, reun, rel, grav] = await Promise.all([
       x.nome_deep ? api.listar("pendencias_qualificacao", { igual: { responsavel: x.nome_deep }, ordem: ["entrada", "desc"] }) : [],
       x.nome_deep ? api.listar("desempenho", { igual: { responsavel: x.nome_deep, periodo: mes } }) : [],
-      api.listar("reunioes_anteriores", { igual: { user_id: userId }, ordem: ["data_reuniao", "desc"], limite: 100 }),
-      api.listar("relatorios_reuniao", { igual: { user_id: userId }, ordem: ["data_reuniao", "desc"], limite: 100 }),
-      api.listar("gravacoes", { igual: { user_id: userId }, ordem: ["criado_em", "desc"], limite: 50 }),
+      soConvite ? semApp() : api.listar("reunioes_anteriores", { igual: { user_id: userId }, ordem: ["data_reuniao", "desc"], limite: 100 }),
+      soConvite ? semApp() : api.listar("relatorios_reuniao", { igual: { user_id: userId }, ordem: ["data_reuniao", "desc"], limite: 100 }),
+      soConvite ? semApp() : api.listar("gravacoes", { igual: { user_id: userId }, ordem: ["criado_em", "desc"], limite: 50 }),
     ]);
     if (!vivo()) return;
     const secao = (titulo, n, corpo) => '<details class="secao cartao"' + (n ? " open" : "") + '><summary style="cursor:pointer"><h2 style="display:inline">' + titulo + '</h2> <span class="etiqueta neutra">' + fmtNum(n) + "</span></summary><div style=\"margin-top:12px\">" + corpo + "</div></details>";
     conteudo().innerHTML =
       '<div class="secao"><button class="link" data-ir="time">← Voltar para o time</button></div>' +
-      '<div class="secao"><h1>' + esc(x.nome) + '</h1><p class="nota">' + esc(x.email) + (x.nome_deep ? " · no Deep: " + esc(x.nome_deep) : " · sem nome do Deep ligado") + "</p></div>" +
+      '<div class="secao"><h1>' + esc(x.nome) + '</h1><p class="nota">' + esc(x.email) + (x.nome_deep ? " · no Deep: " + esc(x.nome_deep) : " · sem nome do Deep ligado") +
+      (soConvite ? " · ainda sem conta no app (" + (x.liberado ? "acesso liberado" : "acesso travado") + ")" : "") + "</p></div>" +
       '<div class="secao"><h2 style="margin-bottom:10px">Números de ' + nomeMes(mes) + "</h2>" + (x.nome_deep ? numerosDesempenho(des[0] && des[0].dados) : '<div class="vazio">Sem nome do Deep ligado: ajuste em Pessoas e convites.</div>') + "</div>" +
       secao("Falta qualificar", pend.length, pend.length ? listaPendencias(pend) : '<div class="vazio">Nada pendente.</div>') +
       secao("Reuniões lançadas no app", reun.length, reun.length ? '<ul class="lista">' + reun.map((r) => itemReuniao(r, false)).join("") + "</ul>" : '<div class="vazio">Nenhuma reunião lançada pelo app.</div>') +
@@ -776,7 +787,7 @@
 
     conteudo().innerHTML =
       '<div class="secao"><div class="secao-topo"><h1>Pessoas e convites</h1><button class="btn secundario pequeno" id="p-copiar">Copiar link do app</button></div>' +
-      '<p class="nota">Só entra no app quem tem convite. Cadastre o e-mail aqui e mande o link do app: a pessoa clica em "Primeiro acesso: criar minha conta" com esse mesmo e-mail.</p></div>' +
+      '<p class="nota">Só entra no app quem tem convite com o acesso liberado. Cadastrar não manda nada: a pessoa já aparece na aba Time, mas só consegue criar a conta depois que você clicar em "Liberar acesso" e mandar o link do app (ela entra em "Primeiro acesso: criar minha conta" com esse mesmo e-mail).</p></div>' +
       '<form class="cartao secao" id="f-conv" novalidate><h2 id="c-titulo" style="margin-bottom:12px">Novo convite</h2><div class="campos">' +
       '<div class="campo"><label for="c-nome">Nome</label><input id="c-nome" required maxlength="80" placeholder="Nome Sobrenome"></div>' +
       '<div class="campo"><label for="c-email">E-mail</label><input id="c-email" type="email" required maxlength="120"></div>' +
@@ -784,9 +795,10 @@
       '<div class="campo"><label for="c-deep">Nome no Deep</label><input id="c-deep" maxlength="80" placeholder="Igual ao responsável no Deep"><small>Liga pendências e números.</small></div>' +
       '<div class="campo"><label for="c-plan">Nome na planilha de reuniões</label><input id="c-plan" maxlength="40" placeholder="NOME"><small>Como aparece na coluna A.</small></div>' +
       '<div class="campo"><label for="c-pasta">Pasta de gravações no Drive</label><input id="c-pasta" maxlength="200" placeholder="Link ou ID da pasta"></div>' +
+      '<div class="campo largo" id="c-lib-campo"><label style="display:flex;gap:8px;align-items:center;font-weight:600"><input type="checkbox" id="c-liberar" style="width:auto;min-height:0"> Já liberar o acesso ao app</label><small>Sem marcar, a pessoa fica cadastrada com o acesso travado.</small></div>' +
       '</div><div class="acoes"><button class="btn" type="submit">Salvar convite</button><button class="btn secundario" type="button" id="c-limpar" hidden>Cancelar edição</button></div><div id="c-msg"></div></form>' +
       '<div class="secao"><ul class="lista">' + pessoas.map((x) => {
-        const sit = !x.conta ? '<span class="etiqueta pendente">Convite (sem conta ainda)</span>'
+        const sit = !x.conta ? (x.liberado ? '<span class="etiqueta neutra">Liberado (sem conta ainda)</span>' : '<span class="etiqueta pendente">Acesso travado</span>')
           : x.conta.ativo ? '<span class="etiqueta enviado">Conta ativa</span>' : '<span class="etiqueta erro">Desativado</span>';
         const eu = x.conta && x.conta.user_id === S.perfil.user_id;
         return '<li class="item"><div class="item-corpo"><div class="item-titulo">' + esc(x.nome || x.email) + "</div>" +
@@ -794,6 +806,7 @@
           '<div class="item-linha">Deep: ' + (x.nome_deep ? esc(x.nome_deep) : "<i>não ligado</i>") + " · Planilha: " + (x.nome_planilha ? esc(x.nome_planilha) : "<i>não ligado</i>") + " · Pasta: " + (x.pasta_drive_id ? "ligada" : "<i>não ligada</i>") + "</div>" +
           '</div><div class="item-lado">' + sit +
           '<button class="btn pequeno secundario" data-editar="' + esc(x.email) + '">Editar</button>' +
+          (!x.conta ? '<button class="btn pequeno ' + (x.liberado ? "perigo" : "") + '" data-liberar="' + esc(x.email) + '" data-valor="' + (x.liberado ? "0" : "1") + '">' + (x.liberado ? "Travar acesso" : "Liberar acesso") + "</button>" : "") +
           (x.conta && !eu ? '<button class="btn pequeno ' + (x.conta.ativo ? "perigo" : "secundario") + '" data-ativo="' + esc(x.conta.user_id) + '" data-valor="' + (x.conta.ativo ? "0" : "1") + '">' + (x.conta.ativo ? "Desativar" : "Reativar") + "</button>" : "") +
           "</div></li>";
       }).join("") + "</ul></div>";
@@ -803,7 +816,7 @@
     });
     const form = $("#f-conv"), box = $("#c-msg");
     let editando = null;
-    const limpar = () => { form.reset(); editando = null; $("#c-email").readOnly = false; $("#c-papel").disabled = false; $("#c-titulo").textContent = "Novo convite"; $("#c-limpar").hidden = true; msgEm(box, "", ""); };
+    const limpar = () => { form.reset(); editando = null; $("#c-lib-campo").hidden = false; $("#c-email").readOnly = false; $("#c-papel").disabled = false; $("#c-titulo").textContent = "Novo convite"; $("#c-limpar").hidden = true; msgEm(box, "", ""); };
     $("#c-limpar").addEventListener("click", limpar);
     $$("[data-editar]").forEach((b) => b.addEventListener("click", () => {
       const x = pessoas.find((k) => k.email === b.dataset.editar);
@@ -812,8 +825,16 @@
       $("#c-papel").value = x.papel || "especialista";
       $("#c-papel").disabled = !!(x.conta && x.conta.user_id === S.perfil.user_id);
       $("#c-deep").value = x.nome_deep || ""; $("#c-plan").value = x.nome_planilha || ""; $("#c-pasta").value = x.pasta_drive_id || "";
-      $("#c-titulo").textContent = "Editar " + (x.nome || x.email); $("#c-limpar").hidden = false; msgEm(box, "", "");
+      $("#c-titulo").textContent = "Editar " + (x.nome || x.email); $("#c-limpar").hidden = false; $("#c-lib-campo").hidden = true; msgEm(box, "", "");
       form.scrollIntoView({ behavior: "smooth", block: "start" });
+    }));
+    $$("[data-liberar]").forEach((b) => b.addEventListener("click", async () => {
+      const liberar = b.dataset.valor === "1";
+      if (liberar && !confirm("Liberar o acesso? Com o link do app, a pessoa já consegue criar a conta com este e-mail.")) return;
+      await ocupado(b, async () => {
+        try { await api.atualizar("convites", { email: b.dataset.liberar }, { liberado: liberar }); aviso(liberar ? "Acesso liberado. Agora mande o link do app para a pessoa." : "Acesso travado."); ir("pessoas"); }
+        catch (e) { aviso(traduzErro(e)); }
+      });
     }));
     $$("[data-ativo]").forEach((b) => b.addEventListener("click", async () => {
       const ativar = b.dataset.valor === "1";
@@ -836,6 +857,7 @@
         nome_planilha: $("#c-plan").value.trim().toUpperCase() || null,
         pasta_drive_id: pasta || null,
       };
+      if (!editando) obj.liberado = $("#c-liberar").checked;
       if (obj.nome.length < 2) return msgEm(box, "erro", "Escreva o nome.");
       if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(obj.email)) return msgEm(box, "erro", "Confira o e-mail.");
       if (obj.pasta_drive_id && !/^[A-Za-z0-9_-]{10,}$/.test(obj.pasta_drive_id)) return msgEm(box, "erro", "Pasta do Drive: cole o link da pasta ou só o ID.");
@@ -849,7 +871,7 @@
             if (pf.user_id !== S.perfil.user_id) mud.papel = obj.papel;
             await api.atualizar("perfis", { user_id: pf.user_id }, mud);
           }
-          aviso(editando ? "Dados salvos." : "Convite salvo. Agora mande o link do app para a pessoa.");
+          aviso(editando ? "Dados salvos." : obj.liberado ? "Convite salvo e liberado. Agora mande o link do app para a pessoa." : "Cadastro salvo com o acesso travado. Libere quando quiser.");
           ir("pessoas");
         } catch (e) { msgEm(box, "erro", esc(traduzErro(e))); }
       });

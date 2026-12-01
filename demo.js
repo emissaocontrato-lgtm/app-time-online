@@ -65,8 +65,8 @@
   const gravacoes = [
     { id: "g1", user_id: "u-ana", nome_lead: "Lucas Ferreira", data_reuniao: d(0), drive_file_id: "x1", nome_arquivo: d(0) + " - Lucas Ferreira.mp4", tamanho_bytes: 184000000, criado_em: agora(15) },
   ];
-  const convites = perfis.map((x) => ({ email: x.email, nome: x.nome, nome_planilha: x.nome_planilha, nome_deep: x.nome_deep, pasta_drive_id: x.pasta_drive_id, papel: x.papel, criado_em: agora(9000) }));
-  convites.push({ email: "novo@exemplo.test", nome: "Pessoa Nova", nome_planilha: "NOVA", nome_deep: "Pessoa Nova", pasta_drive_id: null, papel: "especialista", criado_em: agora(60) });
+  const convites = perfis.map((x) => ({ email: x.email, nome: x.nome, nome_planilha: x.nome_planilha, nome_deep: x.nome_deep, pasta_drive_id: x.pasta_drive_id, papel: x.papel, liberado: true, criado_em: agora(9000) }));
+  convites.push({ email: "novo@exemplo.test", nome: "Pessoa Nova", nome_planilha: "NOVA", nome_deep: "Pessoa Nova", pasta_drive_id: null, papel: "especialista", liberado: false, criado_em: agora(60) });
   const sincronizacoes = [
     { id: 1, etapa: "planilha_reunioes", ok: true, detalhe: "2 reuniões copiadas", rodou_em: agora(42) },
     { id: 2, etapa: "notas_deep", ok: false, detalhe: "1 relatório com erro: lead não encontrado", rodou_em: agora(42) },
