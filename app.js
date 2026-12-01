@@ -431,7 +431,8 @@
     conteudo().innerHTML =
       '<div class="secao"><h1>Reuniões</h1>' +
       '<p class="nota">Lance cada reunião feita, com o resumo do que foi tratado. O resumo vira uma nota no card do lead no Deep. ' +
-      'Se o lead entrou numa semana anterior à da reunião, ela também vai para a planilha "Reunião de Períodos Anteriores".</p></div>' +
+      'Semana = segunda a domingo. Lead que entrou na mesma semana da reunião é movido no Deep para "Reunião realizada"; ' +
+      'lead de semana anterior vai para a planilha "Reunião de Períodos Anteriores".</p></div>' +
       '<form class="cartao secao" id="f-reu" novalidate><div class="campos">' +
       '<div class="campo largo"><label for="r-nome">Nome completo do cliente</label><input id="r-nome" required maxlength="120" autocomplete="off"></div>' +
       '<div class="campo"><label for="r-tel">Telefone com DDD</label><input id="r-tel" type="tel" inputmode="tel" maxlength="30" autocomplete="off" placeholder="(51) 99999-9999"><small>Igual ao cadastrado no Deep: é assim que achamos o card.</small></div>' +
@@ -448,7 +449,7 @@
       el.hidden = !(e && d && e <= d);
       el.innerHTML = periodoAnterior(e, d)
         ? "Lead de semana anterior: vai para a <b>planilha de períodos anteriores</b> e o resumo vai para o <b>Deep</b>."
-        : "Lead desta semana: o Deep já conta essa reunião, então vai só o resumo para o <b>Deep</b>.";
+        : "Lead desta semana: no <b>Deep</b>, o lead é movido para <b>Reunião realizada</b> e o resumo vira nota no card.";
     };
     $("#r-entrada").addEventListener("change", destino);
     $("#r-data").addEventListener("change", destino);
@@ -482,7 +483,7 @@
           msgEm(box, "", "");
           aviso(periodoAnterior(obj.data_entrada_lead, obj.data_reuniao)
             ? "Reunião lançada. Vai para a planilha e para o Deep na próxima atualização."
-            : "Reunião lançada. O resumo vai para o Deep na próxima atualização.");
+            : "Reunião lançada. No Deep, o lead vai para Reunião realizada na próxima atualização.");
           carregarReunioes(vivo);
         } catch (e) { msgEm(box, "erro", esc(traduzErro(e))); }
       });
@@ -492,7 +493,7 @@
 
   function itemReuniao(r, podeApagar) {
     const ant = periodoAnterior(r.data_entrada_lead, r.data_reuniao);
-    const planilha = r.status === "fora" || !ant ? '<span class="etiqueta neutra">Lead da semana</span>'
+    const planilha = r.status === "fora" || !ant ? '<span class="etiqueta neutra">Lead da semana (só Deep)</span>'
       : r.status === "enviado" ? '<span class="etiqueta enviado">Na planilha</span>'
       : r.status === "erro" ? '<span class="etiqueta erro">Erro na planilha</span>'
       : '<span class="etiqueta pendente">Planilha: aguardando</span>';
@@ -508,6 +509,7 @@
       (r.status === "enviado" && r.linha_planilha ? '<div class="item-linha">Na planilha, linha ' + esc(r.linha_planilha) + "</div>" : "") +
       (r.status === "erro" && r.erro ? '<div class="item-linha" style="color:var(--erro)">Planilha: ' + esc(r.erro) + "</div>" : "") +
       (r.deep_status === "erro" && r.deep_erro ? '<div class="item-linha" style="color:var(--erro)">Deep: ' + esc(r.deep_erro) + "</div>" : "") +
+      (r.deep_etapa ? '<div class="item-linha"' + (/^Movido|^Já estava/.test(r.deep_etapa) ? "" : ' style="color:var(--alerta)"') + ">Etapa no Deep: " + esc(r.deep_etapa) + "</div>" : "") +
       '</div><div class="item-lado">' + planilha + (r.resumo || r.deep_status !== "pendente" ? deep : "") +
       (podeApagar && tudoPendente ? '<button class="btn pequeno perigo" data-apagar="reunioes_anteriores" data-id="' + esc(r.id) + '">Apagar</button>' : "") +
       "</div></li>";
