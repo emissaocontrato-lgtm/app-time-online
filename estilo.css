@@ -194,3 +194,6 @@ tbody tr.clicavel:hover { background: var(--marca-claro); }
   .item { flex-wrap: wrap; }
   .item-lado { flex-direction: row; align-items: center; width: 100%; justify-content: flex-start; }
 }
+
+.mostrar-senha { display: flex; gap: 8px; align-items: center; font-size: 14px; color: var(--suave); cursor: pointer; }
+.mostrar-senha input { width: auto; min-height: 0; }

@@ -27,6 +27,12 @@
     if (min < 24 * 60) return "há " + Math.round(min / 60) + " h";
     return new Date(ts).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
   };
+  // e-mail digitado no celular: o corretor do teclado pode por acento ("emissão"), maiuscula,
+  // espaco ou caractere invisivel. Login de 01/12/2026 falhou no celular por isso.
+  const limparEmail = (s) => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+    .replace(/[\s\u200B-\u200D\u2060\uFEFF]/g, "").toLowerCase();
+  // atributos para o teclado do celular nao mexer no que foi digitado
+  const SEM_CORRETOR = ' autocapitalize="none" autocorrect="off" spellcheck="false"';
   const primeiroNome = (n) => String(n || "").trim().split(/\s+/)[0];
   const soDigitos = (s) => String(s || "").replace(/\D/g, "");
 
@@ -183,10 +189,11 @@
       '<div class="cartao"><h2 style="margin-bottom:14px">' + titulos[modo] + "</h2>" +
       '<form id="f-entrada" novalidate>' +
       (modo === "cadastrar" ? '<p class="nota" style="margin:0">Use o e-mail em que a gestão liberou o seu acesso.</p>' : "") +
-      '<div class="campo"><label for="e-email">E-mail</label><input id="e-email" type="email" autocomplete="email" inputmode="email" required></div>' +
-      (modo !== "esqueci" ? '<div class="campo"><label for="e-senha">Senha</label><input id="e-senha" type="password" autocomplete="' + (modo === "cadastrar" ? "new-password" : "current-password") + '" required>' +
+      '<div class="campo"><label for="e-email">E-mail</label><input id="e-email" type="email" autocomplete="email" inputmode="email"' + SEM_CORRETOR + ' required></div>' +
+      (modo !== "esqueci" ? '<div class="campo"><label for="e-senha">Senha</label><input id="e-senha" type="password" autocomplete="' + (modo === "cadastrar" ? "new-password" : "current-password") + '"' + SEM_CORRETOR + ' required>' +
         (modo === "cadastrar" ? "<small>Pelo menos 8 caracteres, com letras e números.</small>" : "") + "</div>" : "") +
-      (modo === "cadastrar" ? '<div class="campo"><label for="e-senha2">Repita a senha</label><input id="e-senha2" type="password" autocomplete="new-password" required></div>' : "") +
+      (modo === "cadastrar" ? '<div class="campo"><label for="e-senha2">Repita a senha</label><input id="e-senha2" type="password" autocomplete="new-password"' + SEM_CORRETOR + ' required></div>' : "") +
+      (modo !== "esqueci" ? '<label class="mostrar-senha"><input type="checkbox" id="e-mostrar"> Mostrar senha</label>' : "") +
       '<button class="btn" type="submit">' + (modo === "entrar" ? "Entrar" : modo === "cadastrar" ? "Criar conta" : "Mandar link por e-mail") + "</button>" +
       '<div id="e-msg"></div>' +
       "</form></div>" +
@@ -197,6 +204,10 @@
       "</div></div>";
     const box = $("#e-msg");
     if (mensagem) msgEm(box, mensagem[0], mensagem[1]);
+    const mostrar = $("#e-mostrar");
+    if (mostrar) mostrar.addEventListener("change", () => {
+      $$("#e-senha, #e-senha2").forEach((i) => { i.type = mostrar.checked ? "text" : "password"; });
+    });
     $$(".troca [data-modo]").forEach((b) => b.addEventListener("click", () => {
       const email = $("#e-email").value;
       telaEntrada(b.dataset.modo);
@@ -205,7 +216,8 @@
     $("#f-entrada").addEventListener("submit", async (ev) => {
       ev.preventDefault();
       const btn = ev.submitter || $("#f-entrada .btn");
-      const email = $("#e-email").value.trim().toLowerCase();
+      const email = limparEmail($("#e-email").value);
+      $("#e-email").value = email;
       const senha = $("#e-senha") ? $("#e-senha").value : "";
       if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return msgEm(box, "erro", "Confira o e-mail.");
       if (modo === "cadastrar") {
@@ -233,7 +245,8 @@
             msgEm(box, "ok", "Se este e-mail tiver conta, chega em instantes um link para criar a senha nova. O link vale 1 hora.");
           }
         } catch (e) {
-          const t = traduzErro(e);
+          let t = traduzErro(e);
+          if (/incorretos/.test(t)) t += " (tentamos com " + email + "). Se esqueceu a senha, use \"Esqueci minha senha\".";
           msgEm(box, "erro", esc(t) + (/não foi confirmado/.test(t) ? ' <button type="button" class="link" id="e-reenviar">Mandar o e-mail de novo</button>' : ""));
           const r = $("#e-reenviar");
           if (r) r.addEventListener("click", async () => {
@@ -251,7 +264,7 @@
     conteudo().innerHTML =
       '<div class="entrada"><div class="marca"><img src="icones/aguia-topo.webp" alt="" width="96" height="96"><small>LAJE DE PEDRA</small><strong>Águias Online</strong></div>' +
       '<div class="cartao"><h2 style="margin-bottom:14px">Criar senha nova</h2><form id="f-senha" novalidate>' +
-      '<div class="campo"><label for="n-senha">Senha nova</label><input id="n-senha" type="password" autocomplete="new-password" required><small>Pelo menos 8 caracteres, com letras e números.</small></div>' +
+      '<div class="campo"><label for="n-senha">Senha nova</label><input id="n-senha" type="password" autocomplete="new-password"' + SEM_CORRETOR + ' required><small>Pelo menos 8 caracteres, com letras e números.</small></div>' +
       '<div class="campo"><label for="n-senha2">Repita a senha nova</label><input id="n-senha2" type="password" autocomplete="new-password" required></div>' +
       '<button class="btn" type="submit">Salvar senha nova</button><div id="n-msg"></div></form></div></div>';
     $("#f-senha").addEventListener("submit", async (ev) => {
@@ -439,7 +452,7 @@
       '<form class="cartao secao" id="f-reu" novalidate><div class="campos">' +
       '<div class="campo largo"><label for="r-nome">Nome completo do cliente</label><input id="r-nome" required maxlength="120" autocomplete="off"></div>' +
       '<div class="campo"><label for="r-tel">Telefone com DDD</label><input id="r-tel" type="tel" inputmode="tel" maxlength="30" autocomplete="off" placeholder="(51) 99999-9999"><small>Igual ao cadastrado no Deep: é assim que achamos o card.</small></div>' +
-      '<div class="campo"><label for="r-email">E-mail do cliente</label><input id="r-email" type="email" inputmode="email" maxlength="120" autocomplete="off"><small>Se não tiver o telefone.</small></div>' +
+      '<div class="campo"><label for="r-email">E-mail do cliente</label><input id="r-email" type="email" inputmode="email" maxlength="120" autocomplete="off"' + SEM_CORRETOR + '><small>Se não tiver o telefone.</small></div>' +
       '<div class="campo"><label for="r-entrada">Quando o lead entrou</label><input id="r-entrada" type="date" required max="' + hoje + '"><small>Data aproximada, se não souber o dia.</small></div>' +
       '<div class="campo"><label for="r-data">Data da reunião</label><input id="r-data" type="date" required max="' + hoje + '" value="' + hoje + '"></div>' +
       '<div class="campo"><label for="r-min">Duração (minutos)</label><input id="r-min" type="number" inputmode="numeric" min="1" max="600" step="1" required></div>' +
@@ -464,7 +477,7 @@
       const obj = {
         nome_lead: $("#r-nome").value.trim(),
         telefone_lead: $("#r-tel").value.trim() || null,
-        email_lead: $("#r-email").value.trim().toLowerCase() || null,
+        email_lead: limparEmail($("#r-email").value) || null,
         data_entrada_lead: $("#r-entrada").value,
         data_reuniao: $("#r-data").value,
         duracao_min: Number($("#r-min").value),
@@ -790,7 +803,7 @@
       '<p class="nota">Só entra no app quem tem convite com o acesso liberado. Cadastrar não manda nada: a pessoa já aparece na aba Time, mas só consegue criar a conta depois que você clicar em "Liberar acesso" e mandar o link do app (ela entra em "Primeiro acesso: criar minha conta" com esse mesmo e-mail).</p></div>' +
       '<form class="cartao secao" id="f-conv" novalidate><h2 id="c-titulo" style="margin-bottom:12px">Novo convite</h2><div class="campos">' +
       '<div class="campo"><label for="c-nome">Nome</label><input id="c-nome" required maxlength="80" placeholder="Nome Sobrenome"></div>' +
-      '<div class="campo"><label for="c-email">E-mail</label><input id="c-email" type="email" required maxlength="120"></div>' +
+      '<div class="campo"><label for="c-email">E-mail</label><input id="c-email" type="email" required maxlength="120"' + SEM_CORRETOR + '></div>' +
       '<div class="campo"><label for="c-papel">Papel</label><select id="c-papel"><option value="especialista">Especialista</option><option value="gerente">Gerente</option><option value="admin">Administração</option></select></div>' +
       '<div class="campo"><label for="c-deep">Nome no Deep</label><input id="c-deep" maxlength="80" placeholder="Igual ao responsável no Deep"><small>Liga pendências e números.</small></div>' +
       '<div class="campo"><label for="c-plan">Nome na planilha de reuniões</label><input id="c-plan" maxlength="40" placeholder="NOME"><small>Como aparece na coluna A.</small></div>' +
@@ -877,7 +890,7 @@
       const m = pasta.match(/folders\/([A-Za-z0-9_-]{10,})/) || pasta.match(/[?&]id=([A-Za-z0-9_-]{10,})/);
       if (m) pasta = m[1];
       const obj = {
-        email: $("#c-email").value.trim().toLowerCase(),
+        email: limparEmail($("#c-email").value),
         nome: $("#c-nome").value.trim(),
         papel: $("#c-papel").value,
         nome_deep: $("#c-deep").value.trim() || null,
@@ -915,7 +928,7 @@
       '<div class="campo largo"><label for="c-meu-nome">Nome</label><input id="c-meu-nome" maxlength="80" autocomplete="name" value="' + esc(p.nome) + '"><small>Aparece no topo do app, para a gestão e nas notas que o app grava no Deep.</small></div>' +
       '</div><div class="acoes"><button class="btn" type="submit">Salvar nome</button></div><div id="c-nome-msg"></div></form>' +
       '<form class="cartao secao" id="f-minha-senha" novalidate><h2 style="margin-bottom:12px">Trocar senha</h2><div class="campos">' +
-      '<div class="campo largo"><label for="c-atual">Senha atual</label><input id="c-atual" type="password" autocomplete="current-password"></div>' +
+      '<div class="campo largo"><label for="c-atual">Senha atual</label><input id="c-atual" type="password" autocomplete="current-password"' + SEM_CORRETOR + '></div>' +
       '<div class="campo"><label for="c-nova">Senha nova</label><input id="c-nova" type="password" autocomplete="new-password"><small>Pelo menos 8 caracteres, com letras e números.</small></div>' +
       '<div class="campo"><label for="c-nova2">Repita a senha nova</label><input id="c-nova2" type="password" autocomplete="new-password"></div>' +
       '</div><div class="acoes"><button class="btn" type="submit">Trocar senha</button></div><div id="c-senha-msg"></div></form>' +
@@ -1019,7 +1032,7 @@
       return telaEntrada(/expired|invalid/i.test(erroLink) ? "esqueci" : "entrar", ["erro", esc(traduzErro(erroLink.replace(/\+/g, " ")))]);
     }
     if (S.recuperando && s) return telaNovaSenha();
-    const emailConvite = (q.get("cadastro") || "").trim().toLowerCase();
+    const emailConvite = limparEmail(q.get("cadastro") || "");
     if (emailConvite) history.replaceState(null, "", location.pathname);
     if (!s && emailConvite) {
       // link do convite: abre direto o "Criar minha conta" com o e-mail preenchido
