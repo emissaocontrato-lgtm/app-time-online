@@ -34,6 +34,7 @@
         id: pid++, responsavel: resp, deep_lead_id: String(900000 + pid),
         nome_lead: nomesLeads[(i + k * 3) % nomesLeads.length],
         telefone: "(51) 9" + String(81000000 + pid * 7919).slice(0, 4) + "-" + String(1000 + pid * 37).slice(-4),
+        email: "lead" + pid + "@exemplo.test", documento: i % 3 === 0 ? "123.456.789-0" + (pid % 10) : null,
         entrada: d(2 + i * 3), etapa: etapas[(i + k) % etapas.length], foto_em: agora(42),
       });
     }
@@ -85,12 +86,13 @@
       desempenho_dia.push({ responsavel: m.responsavel, dia: d(hojeD.getDate() - 1 - i), dados, foto_em: m.foto_em });
     }
   });
-  const T = { perfis, pendencias_qualificacao: pendencias, desempenho, desempenho_dia, reunioes_anteriores, relatorios_reuniao, gravacoes, convites, sincronizacoes };
+  const T = { perfis, pendencias_qualificacao: pendencias, desempenho, desempenho_dia, qualificacoes: [], reunioes_anteriores, relatorios_reuniao, gravacoes, convites, sincronizacoes };
   const gerente = eu.papel !== "especialista";
   const visivel = (tab, r) => {
     if (gerente) return true;
     if (tab === "perfis") return r.user_id === eu.user_id;
     if (tab === "convites" || tab === "sincronizacoes") return false;
+    if (tab === "qualificacoes") return r.user_id === eu.user_id;
     if (tab === "pendencias_qualificacao" || tab === "desempenho" || tab === "desempenho_dia") return r.responsavel === eu.nome_deep;
     return r.user_id === eu.user_id;
   };

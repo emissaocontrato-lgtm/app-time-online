@@ -65,6 +65,7 @@
   const ETAPAS_PONTE = {
     planilha_reunioes: "Reuniões de período anterior → planilha",
     notas_deep: "Resumos e feedbacks → Deep",
+    qualificacoes_deep: "Qualificações → Deep",
     pendencias_qualificacao: "Falta qualificar (Deep)",
     desempenho: "Números de desempenho",
   };
@@ -420,7 +421,7 @@
     if (!S.perfil.nome_deep) return;
     try {
       const rows = await api.listar("pendencias_qualificacao", { igual: { responsavel: S.perfil.nome_deep } });
-      S.faltaQualificar = rows.length; atualizarContador();
+      S.faltaQualificar = await faltaDe(rows); atualizarContador();
     } catch (e) { /* contador e so enfeite */ }
   }
 
@@ -452,15 +453,16 @@
       api.listar("relatorios_reuniao", { igual: { user_id: p.user_id }, desde: { data_reuniao: pr.de }, ate: { data_reuniao: pr.ate } }),
       p.nome_deep ? api.listar("desempenho_dia", { igual: { responsavel: p.nome_deep }, desde: { dia: pr.de }, ate: { dia: pr.ate } }) : [],
     ]);
+    const falta = await faltaDe(pend);
     if (!vivo()) return;
-    S.faltaQualificar = pend.length; atualizarContador();
+    S.faltaQualificar = falta; atualizarContador();
     const comErro = reun.filter((r) => r.status === "erro" || r.deep_status === "erro").length + rel.filter((r) => r.status === "erro").length;
     const foto = ultimaFoto(des) || (pend[0] ? pend[0].foto_em : null);
     conteudo().innerHTML =
       '<div class="secao"><h1>Olá, ' + esc(primeiroNome(p.nome)) + "!</h1>" +
       '<p class="nota">Resumo de <b>' + rotuloPeriodo(pr) + "</b>" + (foto ? " · números atualizados " + fmtQuando(foto) : "") + "</p>" + periodoHtml() + "</div>" +
       '<div class="secao">' + numeros([
-        [fmtNum(pend.length), "Falta qualificar", { ir: "qualificar", destaque: pend.length > 0 }],
+        [fmtNum(falta), "Falta qualificar", { ir: "qualificar", destaque: falta > 0 }],
         [fmtNum(reun.length), "Reuniões lançadas no período", { ir: "reunioes" }],
       ].concat(comErro ? [[fmtNum(comErro), "Lançamentos com erro no envio", { destaque: true }]] : [])) + "</div>" +
       '<div class="secao"><div class="acoes" style="margin-top:0">' +
@@ -472,6 +474,117 @@
     ligarPeriodo(() => ir("inicio"));
   };
 
+  // --- Qualificar: ficha do lead + qualificar pelo app (a ponte grava no Deep) ---
+  const QUALIDADES = [
+    ["QUALIFIED", "Qualificado", "enviado"],
+    ["DISQUALIFIED", "Desqualificado", "erro"],
+    ["LITTLE_INFORMATION", "Pouca informação", "pendente"],
+    ["NO_DATA", "Sem dados", "neutra"],
+  ];
+  const nomeQualidade = (q) => (QUALIDADES.find((x) => x[0] === q) || [q, q])[1];
+
+  async function copiar(texto, msg) {
+    try { await navigator.clipboard.writeText(texto); aviso(msg || "Copiado."); }
+    catch (e) { prompt("Copie:", texto); }
+  }
+  function textoClaude(r) {
+    return "Qualifique este lead para a Laje de Pedra (Kempinski Laje de Pedra Hotel & Residences, em Canela/RS), " +
+      "um empreendimento de frações de alto padrão.\n\n" +
+      "Nome: " + (r.nome_lead || "-") + "\n" +
+      "Telefone: " + (r.telefone || "-") + "\n" +
+      "E-mail: " + (r.email || "-") + "\n" +
+      "CPF/CNPJ: " + (r.documento || "-") + "\n\n" +
+      "Pesquise o que for possível (empresas em que a pessoa é sócia, situação e porte do CNPJ, cargo, LinkedIn, " +
+      "notícias) e responda com UMA classificação:\n" +
+      "- Qualificado: sócio ou sócio-administrador de empresa ATIVA que não seja MEI (capital não importa), " +
+      "ou cargo de alto escalão / faixa salarial alta.\n" +
+      "- Desqualificado: achou dados, mas só empresas baixadas/inativas ou só MEI.\n" +
+      "- Pouca informação: achou algo sobre a pessoa, mas não dá para concluir.\n" +
+      "- Sem dados: não achou empresa nem histórico profissional.\n\n" +
+      "Diga a classificação na primeira linha e explique o motivo em 2 ou 3 linhas.";
+  }
+
+  // lista de leads para qualificar; tocar no lead abre a ficha (dados + qualificar)
+  function listaPendencias(rows, quals) {
+    quals = quals || {};
+    return '<ul class="lista">' + rows.map((r) => {
+      const dig = soDigitos(r.telefone);
+      const wa = dig.length >= 10 ? (dig.length <= 11 ? "55" + dig : dig) : "";
+      const q = quals[r.deep_lead_id];
+      const marca = q ? (q.status === "erro" ? '<span class="etiqueta erro">Erro ao enviar</span>'
+        : '<span class="etiqueta ' + (QUALIDADES.find((x) => x[0] === q.qualidade) || [0, 0, "neutra"])[2] + '">' + nomeQualidade(q.qualidade) + "</span>" +
+          '<span class="item-linha">' + (q.status === "enviado" ? "no Deep" : "enviando ao Deep") + "</span>") : "";
+      const linha = (rot, val, chave) => val ? '<div class="ficha-linha"><span class="ficha-rot">' + rot + '</span><span class="ficha-val">' + esc(val) + '</span>' +
+        '<button type="button" class="btn pequeno secundario" data-copiar="' + chave + '">Copiar</button></div>' : "";
+      return '<li class="item item-lead' + (q ? " qualificado" : "") + '" data-lead="' + esc(r.deep_lead_id || "") + '" data-busca="' + esc((String(r.nome_lead || "") + " " + dig + " " + (r.email || "")).toLowerCase()) + '">' +
+        '<div class="item-corpo"><button type="button" class="lead-abrir" aria-expanded="false">' +
+        '<span class="item-titulo">' + esc(r.nome_lead || "(sem nome)") + "</span>" +
+        '<span class="item-linha">' + [r.entrada ? "Entrou em " + fmtData(r.entrada) : "", r.etapa ? esc(r.etapa) : ""].filter(Boolean).join(" · ") + "</span>" +
+        (r.telefone ? '<span class="item-linha">' + esc(r.telefone) + "</span>" : "") + "</button>" +
+        (q && q.status === "erro" && q.erro ? '<div class="item-linha" style="color:var(--erro)">' + esc(q.erro) + "</div>" : "") +
+        '<div class="lead-ficha" hidden>' +
+        linha("Nome", r.nome_lead, "nome") + linha("Telefone", r.telefone, "telefone") + linha("E-mail", r.email, "email") + linha("CPF/CNPJ", r.documento, "documento") +
+        '<div class="acoes"><button type="button" class="btn secundario" data-claude>Copiar para o Claude</button>' +
+        (wa ? '<a class="btn secundario" href="https://wa.me/' + wa + '" target="_blank" rel="noopener">WhatsApp</a>' : "") + "</div>" +
+        '<p class="ficha-rot" style="margin:14px 0 6px">Qualificação (vai para o Deep):</p><div class="acoes" style="margin-top:0">' +
+        QUALIDADES.map(([v, rot]) => '<button type="button" class="btn ' + (q && q.qualidade === v ? "" : "secundario") + '" data-qualificar="' + v + '">' + rot + "</button>").join("") +
+        "</div>" +
+        (q && q.status === "pendente" ? '<div class="acoes"><button type="button" class="link" data-desfazer="' + esc(q.id) + '">Desfazer</button></div>' : "") +
+        "</div></div>" +
+        '<div class="item-lado">' + marca + "</div></li>";
+    }).join("") + "</ul>";
+  }
+
+  function ligarQualificar(el, rows, recarregar) {
+    const porLead = Object.fromEntries(rows.map((r) => [r.deep_lead_id, r]));
+    $$(".item-lead", el).forEach((li) => {
+      const r = porLead[li.dataset.lead];
+      const ficha = $(".lead-ficha", li), abrir = $(".lead-abrir", li);
+      abrir.addEventListener("click", () => {
+        ficha.hidden = !ficha.hidden;
+        abrir.setAttribute("aria-expanded", String(!ficha.hidden));
+      });
+      $$("[data-copiar]", li).forEach((b) => b.addEventListener("click", () => {
+        const val = { nome: r.nome_lead, telefone: r.telefone, email: r.email, documento: r.documento }[b.dataset.copiar];
+        copiar(val, "Copiado: " + val);
+      }));
+      const bc = $("[data-claude]", li);
+      if (bc) bc.addEventListener("click", () => copiar(textoClaude(r), "Copiado. Cole no Claude do seu celular."));
+      $$("[data-qualificar]", li).forEach((b) => b.addEventListener("click", async () => {
+        if (!r.deep_lead_id) return aviso("Esse lead está sem o código do Deep. Qualifique na tela do Deep.");
+        await ocupado(b, async () => {
+          try {
+            const atual = rows._quals && rows._quals[r.deep_lead_id];
+            if (atual && atual.status === "pendente") await api.apagar("qualificacoes", atual.id);
+            await api.inserir("qualificacoes", { deep_lead_id: r.deep_lead_id, nome_lead: r.nome_lead, qualidade: b.dataset.qualificar });
+            aviso(nomeQualidade(b.dataset.qualificar) + ". Vai para o Deep na próxima atualização.");
+            recarregar();
+          } catch (e) { aviso(traduzErro(e)); }
+        });
+      }));
+      const d = $("[data-desfazer]", li);
+      if (d) d.addEventListener("click", async () => {
+        try { await api.apagar("qualificacoes", d.dataset.desfazer); aviso("Desfeito."); recarregar(); }
+        catch (e) { aviso(traduzErro(e)); }
+      });
+    });
+  }
+
+  async function qualificacoesDe(rows) {
+    const ids = rows.map((r) => r.deep_lead_id).filter(Boolean);
+    if (!ids.length) return {};
+    const qs = await api.listar("qualificacoes", { ordem: ["criado_em", "desc"], limite: 2000 });
+    const out = {};
+    qs.forEach((q) => { if (ids.includes(q.deep_lead_id) && !out[q.deep_lead_id]) out[q.deep_lead_id] = q; });
+    return out;
+  }
+
+  // quantos ainda faltam: tira os que ja foram qualificados pelo app (a ponte ainda vai mandar)
+  async function faltaDe(rows) {
+    const q = await qualificacoesDe(rows);
+    return rows.filter((r) => !q[r.deep_lead_id] || q[r.deep_lead_id].status === "erro").length;
+  }
+
   telas.qualificar = async (vivo) => {
     const p = S.perfil;
     if (!p.nome_deep) {
@@ -479,14 +592,18 @@
       return;
     }
     const rows = await api.listar("pendencias_qualificacao", { igual: { responsavel: p.nome_deep }, ordem: ["entrada", "desc"] });
+    const quals = await qualificacoesDe(rows);
     if (!vivo()) return;
-    S.faltaQualificar = rows.length; atualizarContador();
+    rows._quals = quals;
+    const falta = rows.filter((r) => !quals[r.deep_lead_id] || quals[r.deep_lead_id].status === "erro").length;
+    S.faltaQualificar = falta; atualizarContador();
     const foto = rows[0] && rows[0].foto_em;
     conteudo().innerHTML =
-      '<div class="secao"><div class="secao-topo"><h1>Falta qualificar</h1><span class="etiqueta ' + (rows.length ? "erro" : "enviado") + '">' + fmtNum(rows.length) + " lead" + (rows.length === 1 ? "" : "s") + "</span></div>" +
-      '<p class="nota">Seus leads deste mês no Deep com a qualificação (Assertiva) em branco, mesma regra do relatório de cobrança' + (foto ? "; conferido " + fmtQuando(foto) : "") +
-      ". Depois de qualificar no Deep, o lead sai daqui na próxima atualização.</p></div>" +
-      (rows.length ? '<input class="busca" id="q-busca" type="search" placeholder="Buscar por nome ou telefone">' + listaPendencias(rows) : '<div class="vazio">Tudo qualificado. 👏</div>');
+      '<div class="secao"><div class="secao-topo"><h1>Falta qualificar</h1><span class="etiqueta ' + (falta ? "erro" : "enviado") + '">' + fmtNum(falta) + " lead" + (falta === 1 ? "" : "s") + "</span></div>" +
+      '<p class="nota">Seus leads deste mês no Deep com a qualificação (Assertiva) em branco' + (foto ? " · conferido " + fmtQuando(foto) : "") +
+      ". Toque no lead para ver os dados, copiar e qualificar aqui mesmo: a qualificação vai para o Deep na próxima atualização.</p></div>" +
+      (rows.length ? '<input class="busca" id="q-busca" type="search" placeholder="Buscar por nome, telefone ou e-mail">' + listaPendencias(rows, quals) : '<div class="vazio">Tudo qualificado. 👏</div>');
+    ligarQualificar(conteudo(), rows, () => ir("qualificar"));
     const busca = $("#q-busca");
     if (busca) busca.addEventListener("input", () => {
       const t = busca.value.trim().toLowerCase(), dig = soDigitos(t);
@@ -496,20 +613,6 @@
       });
     });
   };
-
-  function listaPendencias(rows) {
-    return '<ul class="lista">' + rows.map((r) => {
-      const dig = soDigitos(r.telefone);
-      const wa = dig.length >= 10 ? (dig.length <= 11 ? "55" + dig : dig) : "";
-      return '<li class="item" data-busca="' + esc((String(r.nome_lead || "") + " " + dig).toLowerCase()) + '"><div class="item-corpo">' +
-        '<div class="item-titulo">' + esc(r.nome_lead || "(sem nome)") + "</div>" +
-        '<div class="item-linha">' + [r.entrada ? "Entrou em " + fmtData(r.entrada) : "", r.etapa ? esc(r.etapa) : "", r.deep_lead_id ? "Lead " + esc(r.deep_lead_id) + " no Deep" : ""].filter(Boolean).join(" · ") + "</div>" +
-        (r.telefone ? '<div class="item-linha">' + esc(r.telefone) + "</div>" : "") +
-        "</div>" +
-        (wa ? '<div class="item-lado"><a class="btn pequeno secundario" href="https://wa.me/' + wa + '" target="_blank" rel="noopener">WhatsApp</a></div>' : "") +
-        "</li>";
-    }).join("") + "</ul>";
-  }
 
   // --- Reunioes (resumo vai para o Deep; periodo anterior vai tambem para a planilha) ---
   // Periodo anterior = o lead entrou numa semana (seg-dom) anterior a da reuniao.
@@ -855,6 +958,7 @@
       soConvite ? semApp() : api.listar("gravacoes", { igual: { user_id: userId }, ordem: ["criado_em", "desc"], limite: 50 }),
     ]);
     if (!vivo()) return;
+    pend._quals = await qualificacoesDe(pend);
     const fotoX = (await fotosDe([x]))[x.user_id];
     if (!vivo()) return;
     const secao = (titulo, n, corpo) => '<details class="secao cartao"' + (n ? " open" : "") + '><summary style="cursor:pointer"><h2 style="display:inline">' + titulo + '</h2> <span class="etiqueta neutra">' + fmtNum(n) + "</span></summary><div style=\"margin-top:12px\">" + corpo + "</div></details>";
@@ -863,11 +967,12 @@
       '<div class="secao ficha-topo">' + avatarHtml(x.nome, fotoX, 72) + '<div><h1>' + esc(x.nome) + '</h1><p class="nota">' + esc(x.email) + (x.nome_deep ? " · no Deep: " + esc(x.nome_deep) : " · sem nome do Deep ligado") +
       (soConvite ? " · ainda sem conta no app (" + (x.liberado ? "acesso liberado" : "acesso travado") + ")" : "") + "</p></div></div>" +
       '<div class="secao"><h2 style="margin-bottom:6px">Números de ' + rotuloPeriodo(pr) + "</h2>" + periodoHtml() + (x.nome_deep ? numerosDesempenho(somarDias(des)) : '<div class="vazio">Sem nome do Deep ligado: ajuste em Pessoas e convites.</div>') + "</div>" +
-      secao("Falta qualificar", pend.length, pend.length ? listaPendencias(pend) : '<div class="vazio">Nada pendente.</div>') +
+      secao("Falta qualificar", pend.length, pend.length ? listaPendencias(pend, pend._quals) : '<div class="vazio">Nada pendente.</div>') +
       secao("Reuniões lançadas no app", reun.length, reun.length ? '<ul class="lista">' + reun.map((r) => itemReuniao(r, false)).join("") + "</ul>" : '<div class="vazio">Nenhuma reunião lançada pelo app.</div>') +
       (rel.length ? secao("Relatórios pós-reunião (antigos)", rel.length, '<ul class="lista">' + rel.map((r) => itemRelatorio(r, false)).join("") + "</ul>") : "") +
       secao("Gravações enviadas pelo app", grav.length, grav.length ? '<ul class="lista">' + grav.map(itemGravacao).join("") + "</ul>" : '<div class="vazio">Nenhuma gravação enviada pelo app.</div>');
     ligarPeriodo(() => ir("pessoa", userId));
+    ligarQualificar(conteudo(), pend, () => ir("pessoa", userId));
   };
 
   telas.pessoas = async (vivo) => {
