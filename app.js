@@ -438,8 +438,6 @@
       '<div class="campo"><label for="r-entrada">Quando o lead entrou</label><input id="r-entrada" type="date" required max="' + hoje + '"><small>Data aproximada, se não souber o dia.</small></div>' +
       '<div class="campo"><label for="r-data">Data da reunião</label><input id="r-data" type="date" required max="' + hoje + '" value="' + hoje + '"></div>' +
       '<div class="campo"><label for="r-min">Duração (minutos)</label><input id="r-min" type="number" inputmode="numeric" min="1" max="600" step="1" required></div>' +
-      '<div class="campo"><label for="r-res">Resultado</label><select id="r-res" required><option value="">Escolha…</option>' +
-      Object.entries(RESULTADOS).map(([k, v]) => '<option value="' + k + '">' + v + "</option>").join("") + "</select></div>" +
       '<div class="campo largo"><label for="r-prox">Próximo passo</label><input id="r-prox" maxlength="200" placeholder="Ex.: mandar simulação até sexta"></div>' +
       '<div class="campo largo"><label for="r-resumo">Resumo e feedback da reunião</label><textarea id="r-resumo" required maxlength="3000" placeholder="Perfil do cliente, o que foi apresentado, o que gostou, objeções, combinados…"></textarea><small id="r-cont">0 / 3000</small></div>' +
       '</div><div id="r-destino" class="msg info" hidden></div>' +
@@ -465,7 +463,6 @@
         data_entrada_lead: $("#r-entrada").value,
         data_reuniao: $("#r-data").value,
         duracao_min: Number($("#r-min").value),
-        resultado: $("#r-res").value,
         proximo_passo: $("#r-prox").value.trim() || null,
         resumo: $("#r-resumo").value.trim(),
       };
@@ -478,7 +475,6 @@
       if (obj.data_reuniao > hojeISO()) return msgEm(box, "erro", "A data da reunião não pode ser no futuro.");
       if (obj.data_entrada_lead > obj.data_reuniao) return msgEm(box, "erro", "O lead não pode ter entrado depois da reunião. Confira as datas.");
       if (!Number.isInteger(obj.duracao_min) || obj.duracao_min < 1 || obj.duracao_min > 600) return msgEm(box, "erro", "Duração em minutos, entre 1 e 600.");
-      if (!obj.resultado) return msgEm(box, "erro", "Escolha o resultado da reunião.");
       if (obj.resumo.length < 10) return msgEm(box, "erro", "Escreva o resumo do que foi tratado (pelo menos uma frase).");
       await ocupado($("#f-reu .btn"), async () => {
         try {
@@ -509,7 +505,7 @@
     return '<li class="item"><div class="item-corpo">' +
       '<div class="item-titulo">' + esc(r.nome_lead) + "</div>" +
       '<div class="item-linha">Reunião em ' + fmtData(r.data_reuniao) + " · " + fmtNum(r.duracao_min) + " min · lead desde " + fmtData(r.data_entrada_lead) + (contato ? " · " + contato : "") + "</div>" +
-      (r.resultado ? '<div class="item-linha">Resultado: ' + esc(RESULTADOS[r.resultado] || r.resultado) + (r.proximo_passo ? " · Próximo passo: " + esc(r.proximo_passo) : "") + "</div>" : "") +
+      (r.proximo_passo ? '<div class="item-linha">Próximo passo: ' + esc(r.proximo_passo) + "</div>" : "") +
       (r.resumo ? '<div class="item-texto">' + esc(r.resumo) + "</div>" : "") +
       (r.status === "enviado" && r.linha_planilha ? '<div class="item-linha">Na planilha, linha ' + esc(r.linha_planilha) + "</div>" : "") +
       (r.status === "erro" && r.erro ? '<div class="item-linha" style="color:var(--erro)">Planilha: ' + esc(r.erro) + "</div>" : "") +
