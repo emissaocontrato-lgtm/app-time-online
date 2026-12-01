@@ -50,8 +50,8 @@
     ["vgv", "VGV vendido", fmtMoeda],
   ];
   const ETAPAS_PONTE = {
-    planilha_reunioes: "Reuniões → planilha",
-    notas_deep: "Feedbacks → Deep",
+    planilha_reunioes: "Reuniões de período anterior → planilha",
+    notas_deep: "Resumos e feedbacks → Deep",
     pendencias_qualificacao: "Falta qualificar (Deep)",
     desempenho: "Números de desempenho",
   };
@@ -358,7 +358,7 @@
     ]);
     if (!vivo()) return;
     S.faltaQualificar = pend.length; atualizarContador();
-    const comErro = reun.filter((r) => r.status === "erro").length + rel.filter((r) => r.status === "erro").length;
+    const comErro = reun.filter((r) => r.status === "erro" || r.deep_status === "erro").length + rel.filter((r) => r.status === "erro").length;
     const foto = des[0] ? des[0].foto_em : pend[0] ? pend[0].foto_em : null;
     conteudo().innerHTML =
       '<div class="secao"><h1>Olá, ' + esc(primeiroNome(p.nome)) + "!</h1>" +
@@ -415,40 +415,74 @@
     }).join("") + "</ul>";
   }
 
-  // --- Reunioes de periodos anteriores ---
+  // --- Reunioes (resumo vai para o Deep; periodo anterior vai tambem para a planilha) ---
+  // Periodo anterior = o lead entrou numa semana (seg-dom) anterior a da reuniao.
+  // Se entrou na mesma semana, o Deep ja conta a reuniao: vai so a nota.
+  // A ponte usa a MESMA regra (ponte_app_online.periodo_anterior).
+  function segundaDaSemana(iso) {
+    const d = new Date(iso + "T12:00:00");
+    d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
+    return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate());
+  }
+  const periodoAnterior = (entrada, reuniao) => !!entrada && !!reuniao && entrada < segundaDaSemana(reuniao);
+
   telas.reunioes = async (vivo) => {
     const hoje = hojeISO();
     conteudo().innerHTML =
-      '<div class="secao"><h1>Reuniões com clientes antigos</h1>' +
-      '<p class="nota">Reunião com lead que entrou em período anterior (o Deep não registra). Vai para a planilha "Reunião de Períodos Anteriores" na próxima atualização.</p></div>' +
+      '<div class="secao"><h1>Reuniões</h1>' +
+      '<p class="nota">Lance cada reunião feita, com o resumo do que foi tratado. O resumo vira uma nota no card do lead no Deep. ' +
+      'Se o lead entrou numa semana anterior à da reunião, ela também vai para a planilha "Reunião de Períodos Anteriores".</p></div>' +
       '<form class="cartao secao" id="f-reu" novalidate><div class="campos">' +
-      '<div class="campo largo"><label for="r-nome">Nome do cliente</label><input id="r-nome" required maxlength="120" autocomplete="off"></div>' +
+      '<div class="campo largo"><label for="r-nome">Nome completo do cliente</label><input id="r-nome" required maxlength="120" autocomplete="off"></div>' +
+      '<div class="campo"><label for="r-tel">Telefone com DDD</label><input id="r-tel" type="tel" inputmode="tel" maxlength="30" autocomplete="off" placeholder="(51) 99999-9999"><small>Igual ao cadastrado no Deep: é assim que achamos o card.</small></div>' +
+      '<div class="campo"><label for="r-email">E-mail do cliente</label><input id="r-email" type="email" inputmode="email" maxlength="120" autocomplete="off"><small>Se não tiver o telefone.</small></div>' +
       '<div class="campo"><label for="r-entrada">Quando o lead entrou</label><input id="r-entrada" type="date" required max="' + hoje + '"><small>Data aproximada, se não souber o dia.</small></div>' +
       '<div class="campo"><label for="r-data">Data da reunião</label><input id="r-data" type="date" required max="' + hoje + '" value="' + hoje + '"></div>' +
       '<div class="campo"><label for="r-min">Duração (minutos)</label><input id="r-min" type="number" inputmode="numeric" min="1" max="600" step="1" required></div>' +
-      '</div><div class="acoes"><button class="btn" type="submit">Lançar reunião</button></div><div id="r-msg"></div></form>' +
+      '<div class="campo largo"><label for="r-resumo">Resumo do que foi tratado</label><textarea id="r-resumo" required maxlength="3000" placeholder="Perfil do cliente, o que foi apresentado, objeções, próximos passos…"></textarea><small id="r-cont">0 / 3000</small></div>' +
+      '</div><div id="r-destino" class="msg info" hidden></div>' +
+      '<div class="acoes"><button class="btn" type="submit">Lançar reunião</button></div><div id="r-msg"></div></form>' +
       '<div class="secao"><div class="secao-topo"><h2>Minhas reuniões lançadas</h2></div><div id="r-lista"><p class="carregando">Carregando…</p></div></div>';
+    const destino = () => {
+      const e = $("#r-entrada").value, d = $("#r-data").value, el = $("#r-destino");
+      el.hidden = !(e && d && e <= d);
+      el.innerHTML = periodoAnterior(e, d)
+        ? "Lead de semana anterior: vai para a <b>planilha de períodos anteriores</b> e o resumo vai para o <b>Deep</b>."
+        : "Lead desta semana: o Deep já conta essa reunião, então vai só o resumo para o <b>Deep</b>.";
+    };
+    $("#r-entrada").addEventListener("change", destino);
+    $("#r-data").addEventListener("change", destino);
+    $("#r-resumo").addEventListener("input", () => { $("#r-cont").textContent = $("#r-resumo").value.length + " / 3000"; });
     $("#f-reu").addEventListener("submit", async (ev) => {
       ev.preventDefault();
       const box = $("#r-msg");
       const obj = {
         nome_lead: $("#r-nome").value.trim(),
+        telefone_lead: $("#r-tel").value.trim() || null,
+        email_lead: $("#r-email").value.trim().toLowerCase() || null,
         data_entrada_lead: $("#r-entrada").value,
         data_reuniao: $("#r-data").value,
         duracao_min: Number($("#r-min").value),
+        resumo: $("#r-resumo").value.trim(),
       };
-      if (obj.nome_lead.length < 3) return msgEm(box, "erro", "Escreva o nome do cliente.");
+      if (obj.nome_lead.split(/\s+/).length < 2) return msgEm(box, "erro", "Escreva o nome completo do cliente.");
+      if (!obj.telefone_lead && !obj.email_lead) return msgEm(box, "erro", "Preencha o telefone (ou o e-mail) do cliente: é assim que achamos o card no Deep.");
+      if (obj.telefone_lead && soDigitos(obj.telefone_lead).length < 10) return msgEm(box, "erro", "Telefone com DDD, por favor.");
+      if (obj.email_lead && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(obj.email_lead)) return msgEm(box, "erro", "Confira o e-mail do cliente.");
       if (!obj.data_entrada_lead) return msgEm(box, "erro", "Preencha quando o lead entrou.");
       if (!obj.data_reuniao) return msgEm(box, "erro", "Preencha a data da reunião.");
       if (obj.data_reuniao > hojeISO()) return msgEm(box, "erro", "A data da reunião não pode ser no futuro.");
       if (obj.data_entrada_lead > obj.data_reuniao) return msgEm(box, "erro", "O lead não pode ter entrado depois da reunião. Confira as datas.");
       if (!Number.isInteger(obj.duracao_min) || obj.duracao_min < 1 || obj.duracao_min > 600) return msgEm(box, "erro", "Duração em minutos, entre 1 e 600.");
+      if (obj.resumo.length < 10) return msgEm(box, "erro", "Escreva o resumo do que foi tratado (pelo menos uma frase).");
       await ocupado($("#f-reu .btn"), async () => {
         try {
           await api.inserir("reunioes_anteriores", obj);
-          $("#r-nome").value = ""; $("#r-entrada").value = ""; $("#r-min").value = "";
+          $("#f-reu").reset(); $("#r-data").value = hojeISO(); $("#r-cont").textContent = "0 / 3000"; $("#r-destino").hidden = true;
           msgEm(box, "", "");
-          aviso("Reunião lançada. Vai para a planilha na próxima atualização.");
+          aviso(periodoAnterior(obj.data_entrada_lead, obj.data_reuniao)
+            ? "Reunião lançada. Vai para a planilha e para o Deep na próxima atualização."
+            : "Reunião lançada. O resumo vai para o Deep na próxima atualização.");
           carregarReunioes(vivo);
         } catch (e) { msgEm(box, "erro", esc(traduzErro(e))); }
       });
@@ -457,13 +491,25 @@
   };
 
   function itemReuniao(r, podeApagar) {
+    const ant = periodoAnterior(r.data_entrada_lead, r.data_reuniao);
+    const planilha = r.status === "fora" || !ant ? '<span class="etiqueta neutra">Lead da semana</span>'
+      : r.status === "enviado" ? '<span class="etiqueta enviado">Na planilha</span>'
+      : r.status === "erro" ? '<span class="etiqueta erro">Erro na planilha</span>'
+      : '<span class="etiqueta pendente">Planilha: aguardando</span>';
+    const deep = r.deep_status === "enviado" ? '<span class="etiqueta enviado">Nota no Deep</span>'
+      : r.deep_status === "erro" ? '<span class="etiqueta erro">Erro no Deep</span>'
+      : '<span class="etiqueta pendente">Deep: aguardando</span>';
+    const contato = [r.telefone_lead, r.email_lead].filter(Boolean).map(esc).join(" · ");
+    const tudoPendente = r.status === "pendente" && (r.deep_status || "pendente") === "pendente";
     return '<li class="item"><div class="item-corpo">' +
       '<div class="item-titulo">' + esc(r.nome_lead) + "</div>" +
-      '<div class="item-linha">Reunião em ' + fmtData(r.data_reuniao) + " · " + fmtNum(r.duracao_min) + " min · lead desde " + fmtData(r.data_entrada_lead) + "</div>" +
+      '<div class="item-linha">Reunião em ' + fmtData(r.data_reuniao) + " · " + fmtNum(r.duracao_min) + " min · lead desde " + fmtData(r.data_entrada_lead) + (contato ? " · " + contato : "") + "</div>" +
+      (r.resumo ? '<div class="item-texto">' + esc(r.resumo) + "</div>" : "") +
       (r.status === "enviado" && r.linha_planilha ? '<div class="item-linha">Na planilha, linha ' + esc(r.linha_planilha) + "</div>" : "") +
-      (r.status === "erro" && r.erro ? '<div class="item-linha" style="color:var(--erro)">' + esc(r.erro) + "</div>" : "") +
-      '</div><div class="item-lado">' + etiquetaStatus(r, "Na planilha", "Aguardando envio") +
-      (podeApagar && r.status === "pendente" ? '<button class="btn pequeno perigo" data-apagar="reunioes_anteriores" data-id="' + esc(r.id) + '">Apagar</button>' : "") +
+      (r.status === "erro" && r.erro ? '<div class="item-linha" style="color:var(--erro)">Planilha: ' + esc(r.erro) + "</div>" : "") +
+      (r.deep_status === "erro" && r.deep_erro ? '<div class="item-linha" style="color:var(--erro)">Deep: ' + esc(r.deep_erro) + "</div>" : "") +
+      '</div><div class="item-lado">' + planilha + (r.resumo || r.deep_status !== "pendente" ? deep : "") +
+      (podeApagar && tudoPendente ? '<button class="btn pequeno perigo" data-apagar="reunioes_anteriores" data-id="' + esc(r.id) + '">Apagar</button>' : "") +
       "</div></li>";
   }
 
@@ -700,7 +746,7 @@
     const time = perfis.filter((x) => x.ativo && (x.papel === "especialista" || x.nome_deep));
     const conta = (rows, chave) => rows.reduce((m, r) => { m[r[chave]] = (m[r[chave]] || 0) + 1; return m; }, {});
     const pendPor = conta(pend, "responsavel"), reuPor = conta(reun, "user_id"), relPor = conta(rel, "user_id");
-    const errosPor = conta(reun.concat(rel).filter((r) => r.status === "erro"), "user_id");
+    const errosPor = conta(reun.concat(rel).filter((r) => r.status === "erro" || r.deep_status === "erro"), "user_id");
     const desPor = Object.fromEntries(des.map((d) => [d.responsavel, d.dados || {}]));
     const fotoDes = des.reduce((m, d) => (d.foto_em > m ? d.foto_em : m), "");
     const v = (x) => (x === undefined || x === null ? "—" : fmtNum(x));
@@ -758,7 +804,7 @@
       '<div class="secao"><h2 style="margin-bottom:10px">Números de ' + nomeMes(mes) + "</h2>" + (x.nome_deep ? numerosDesempenho(des[0] && des[0].dados) : '<div class="vazio">Sem nome do Deep ligado: ajuste em Pessoas e convites.</div>') + "</div>" +
       secao("Falta qualificar", pend.length, pend.length ? listaPendencias(pend) : '<div class="vazio">Nada pendente.</div>') +
       secao("Relatórios pós-reunião", rel.length, rel.length ? '<ul class="lista">' + rel.map((r) => itemRelatorio(r, false)).join("") + "</ul>" : '<div class="vazio">Nenhum relatório.</div>') +
-      secao("Reuniões com clientes antigos (app)", reun.length, reun.length ? '<ul class="lista">' + reun.map((r) => itemReuniao(r, false)).join("") + "</ul>" : '<div class="vazio">Nenhuma reunião lançada pelo app.</div>') +
+      secao("Reuniões lançadas no app", reun.length, reun.length ? '<ul class="lista">' + reun.map((r) => itemReuniao(r, false)).join("") + "</ul>" : '<div class="vazio">Nenhuma reunião lançada pelo app.</div>') +
       secao("Gravações enviadas pelo app", grav.length, grav.length ? '<ul class="lista">' + grav.map(itemGravacao).join("") + "</ul>" : '<div class="vazio">Nenhuma gravação enviada pelo app.</div>');
   };
 
@@ -860,11 +906,10 @@
   };
 
   telas.ponte = async (vivo) => {
-    const [sinc, reunErr, relErr, reunPend, relPend, perfis] = await Promise.all([
+    const [sinc, reun, relErr, relPend, perfis] = await Promise.all([
       api.listar("sincronizacoes", { ordem: ["rodou_em", "desc"], limite: 60 }),
-      api.listar("reunioes_anteriores", { igual: { status: "erro" }, ordem: ["criado_em", "desc"] }),
+      api.listar("reunioes_anteriores", { ordem: ["criado_em", "desc"], limite: 1000 }),
       api.listar("relatorios_reuniao", { igual: { status: "erro" }, ordem: ["criado_em", "desc"] }),
-      api.listar("reunioes_anteriores", { igual: { status: "pendente" } }),
       api.listar("relatorios_reuniao", { igual: { status: "pendente" } }),
       api.listar("perfis", {}),
     ]);
@@ -872,9 +917,12 @@
     const nome = Object.fromEntries(perfis.map((x) => [x.user_id, x.nome]));
     const ultimaPor = {};
     sinc.forEach((s) => { if (!ultimaPor[s.etapa]) ultimaPor[s.etapa] = s; });
-    const erros = reunErr.map((r) => ({ ...r, tipo: "Reunião" })).concat(relErr.map((r) => ({ ...r, tipo: "Pós-reunião" })));
+    const reunPend = reun.filter((r) => r.status === "pendente" || r.deep_status === "pendente");
+    const erros = reun.filter((r) => r.status === "erro" || r.deep_status === "erro")
+      .map((r) => ({ ...r, tipo: "Reunião", erro: [r.erro && "Planilha: " + r.erro, r.deep_erro && "Deep: " + r.deep_erro].filter(Boolean).join(" | ") }))
+      .concat(relErr.map((r) => ({ ...r, tipo: "Pós-reunião" })));
     conteudo().innerHTML =
-      '<div class="secao"><h1>Atualizações</h1><p class="nota">A ponte roda no PC da empresa: leva as reuniões para a planilha e os feedbacks para o Deep, e traz as pendências e os números.</p></div>' +
+      '<div class="secao"><h1>Atualizações</h1><p class="nota">A ponte roda no PC da empresa: leva os resumos e feedbacks para o Deep, as reuniões de período anterior para a planilha, e traz as pendências e os números.</p></div>' +
       '<div class="secao">' + numeros([
         [fmtNum(reunPend.length + relPend.length), "Lançamentos esperando a próxima atualização"],
         [fmtNum(erros.length), "Lançamentos com erro", { destaque: erros.length > 0 }],
