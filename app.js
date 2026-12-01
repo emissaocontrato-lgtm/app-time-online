@@ -298,7 +298,7 @@
     $("#b-sair2").addEventListener("click", () => api.sair());
   }
 
-  const ABAS_ESP = [["inicio", "Início"], ["qualificar", "Qualificar"], ["reunioes", "Reuniões antigas"], ["posreuniao", "Pós-reunião"]];
+  const ABAS_ESP = [["inicio", "Início"], ["qualificar", "Qualificar"], ["reunioes", "Reuniões"], ["posreuniao", "Pós-reunião"]];
   const ABAS_GER = [["time", "Time"], ["pessoas", "Pessoas e convites"], ["ponte", "Atualizações"]];
   function permitido(t) {
     if (t === "gravacao") return S.especialista;
@@ -365,11 +365,11 @@
       '<p class="nota">Resumo de ' + nomeMes(mes) + (foto ? " · números do Deep atualizados " + fmtQuando(foto) : "") + "</p></div>" +
       '<div class="secao">' + numeros([
         [fmtNum(pend.length), "Falta qualificar", { ir: "qualificar", destaque: pend.length > 0 }],
-        [fmtNum(reun.length), "Reuniões antigas lançadas no mês", { ir: "reunioes" }],
+        [fmtNum(reun.length), "Reuniões lançadas no mês", { ir: "reunioes" }],
         [fmtNum(rel.length), "Relatórios pós-reunião no mês", { ir: "posreuniao" }],
       ].concat(comErro ? [[fmtNum(comErro), "Lançamentos com erro no envio", { destaque: true }]] : [])) + "</div>" +
       '<div class="secao"><div class="acoes" style="margin-top:0">' +
-      '<button class="btn" data-ir="reunioes">Lançar reunião antiga</button>' +
+      '<button class="btn" data-ir="reunioes">Lançar reunião</button>' +
       '<button class="btn" data-ir="posreuniao">Relatório pós-reunião</button>' +
       '<button class="btn secundario" data-ir="gravacao">Enviar gravação</button></div></div>' +
       '<div class="secao"><div class="secao-topo"><h2>Meus números em ' + nomeMes(mes) + "</h2></div>" +
@@ -714,7 +714,7 @@
       '<p class="nota">' + (ultima ? "Última atualização da ponte " + fmtQuando(ultima.rodou_em) + (ultima.ok ? "" : " (com aviso)") : "A ponte ainda não rodou nenhuma vez.") + "</p></div>" +
       '<div class="secao">' + numeros([
         [fmtNum(totalPend), "Falta qualificar (hoje, time todo)", { destaque: totalPend > 0 }],
-        [fmtNum(reun.length), "Reuniões antigas lançadas no app em " + nomeMes(mes)],
+        [fmtNum(reun.length), "Reuniões lançadas no app em " + nomeMes(mes)],
         [fmtNum(rel.length), "Relatórios pós-reunião em " + nomeMes(mes)],
         [fmtNum(totalErros), "Lançamentos com erro no envio", { ir: totalErros ? "ponte" : null, destaque: totalErros > 0 }],
       ]) + "</div>" +
@@ -872,7 +872,7 @@
     const nome = Object.fromEntries(perfis.map((x) => [x.user_id, x.nome]));
     const ultimaPor = {};
     sinc.forEach((s) => { if (!ultimaPor[s.etapa]) ultimaPor[s.etapa] = s; });
-    const erros = reunErr.map((r) => ({ ...r, tipo: "Reunião antiga" })).concat(relErr.map((r) => ({ ...r, tipo: "Pós-reunião" })));
+    const erros = reunErr.map((r) => ({ ...r, tipo: "Reunião" })).concat(relErr.map((r) => ({ ...r, tipo: "Pós-reunião" })));
     conteudo().innerHTML =
       '<div class="secao"><h1>Atualizações</h1><p class="nota">A ponte roda no PC da empresa: leva as reuniões para a planilha e os feedbacks para o Deep, e traz as pendências e os números.</p></div>' +
       '<div class="secao">' + numeros([
