@@ -429,8 +429,8 @@
     conteudo().innerHTML =
       '<div class="secao"><h1>Reuniões</h1>' +
       '<p class="nota">Lance cada reunião feita, com o resumo do que foi tratado. O resumo vira uma nota no card do lead no Deep. ' +
-      'Semana = segunda a domingo. Lead que entrou na mesma semana da reunião é movido no Deep para "Reunião realizada"; ' +
-      'lead de semana anterior vai para a planilha "Reunião de Períodos Anteriores".</p></div>' +
+      'No Deep, o lead é movido para "Reunião realizada". Semana = segunda a domingo: se o lead entrou numa semana anterior à da reunião, ' +
+      'ela também vai para a planilha "Reunião de Períodos Anteriores".</p></div>' +
       '<form class="cartao secao" id="f-reu" novalidate><div class="campos">' +
       '<div class="campo largo"><label for="r-nome">Nome completo do cliente</label><input id="r-nome" required maxlength="120" autocomplete="off"></div>' +
       '<div class="campo"><label for="r-tel">Telefone com DDD</label><input id="r-tel" type="tel" inputmode="tel" maxlength="30" autocomplete="off" placeholder="(51) 99999-9999"><small>Igual ao cadastrado no Deep: é assim que achamos o card.</small></div>' +
@@ -449,7 +449,7 @@
       const e = $("#r-entrada").value, d = $("#r-data").value, el = $("#r-destino");
       el.hidden = !(e && d && e <= d);
       el.innerHTML = periodoAnterior(e, d)
-        ? "Lead de semana anterior: vai para a <b>planilha de períodos anteriores</b> e o resumo vai para o <b>Deep</b>."
+        ? "Lead de semana anterior: vai para a <b>planilha de períodos anteriores</b>; no <b>Deep</b>, o lead é movido para <b>Reunião realizada</b> e o resumo vira nota no card."
         : "Lead desta semana: no <b>Deep</b>, o lead é movido para <b>Reunião realizada</b> e o resumo vira nota no card.";
     };
     $("#r-entrada").addEventListener("change", destino);
@@ -486,7 +486,7 @@
           $("#f-reu").reset(); $("#r-data").value = hojeISO(); $("#r-cont").textContent = "0 / 3000"; $("#r-destino").hidden = true;
           msgEm(box, "", "");
           aviso(periodoAnterior(obj.data_entrada_lead, obj.data_reuniao)
-            ? "Reunião lançada. Vai para a planilha e para o Deep na próxima atualização."
+            ? "Reunião lançada. Vai para a planilha e, no Deep, o lead vai para Reunião realizada na próxima atualização."
             : "Reunião lançada. No Deep, o lead vai para Reunião realizada na próxima atualização.");
           carregarReunioes(vivo);
         } catch (e) { msgEm(box, "erro", esc(traduzErro(e))); }
