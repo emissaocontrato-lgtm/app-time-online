@@ -65,6 +65,7 @@
   const ETAPAS_PONTE = {
     planilha_reunioes: "Reuniões de período anterior → planilha",
     notas_deep: "Resumos e feedbacks → Deep",
+    logins_deep: "Logins do Deep (conferência)",
     qualificacoes_deep: "Qualificações → Deep",
     pendencias_qualificacao: "Falta qualificar (Deep)",
     desempenho: "Números de desempenho",
@@ -132,6 +133,8 @@
         chk(await q);
       },
       async gravarConvite(obj) { chk(await sb.from("convites").upsert(obj, { onConflict: "email" })); },
+      async ligarDeep(alvo, email, cifrada) { chk(await sb.rpc("ligar_deep", { alvo, email, cifrada })); },
+      async desligarDeep(userId) { chk(await sb.from("deep_logins").delete().eq("user_id", userId)); },
     };
   }
 
@@ -474,6 +477,52 @@
     ligarPeriodo(() => ir("inicio"));
   };
 
+  // --- Login do Deep de cada pessoa: a qualidade sai no Deep no nome de quem qualificou ---
+  // A senha e cifrada aqui (RSA-OAEP, chave publica do config); so o PC da ponte abre.
+  async function cifrarDeep(email, senha, userId) {
+    const der = Uint8Array.from(atob(C.deepChavePublica), (ch) => ch.charCodeAt(0));
+    const chave = await crypto.subtle.importKey("spki", der, { name: "RSA-OAEP", hash: "SHA-256" }, false, ["encrypt"]);
+    const dados = new TextEncoder().encode(JSON.stringify({ e: email, s: senha, u: userId }));
+    const cif = new Uint8Array(await crypto.subtle.encrypt({ name: "RSA-OAEP" }, chave, dados));
+    let bin = "";
+    cif.forEach((b) => { bin += String.fromCharCode(b); });
+    return btoa(bin);
+  }
+  async function deepDe(userId) {
+    const r = await api.listar("deep_logins", { igual: { user_id: userId } });
+    return r[0] || null;
+  }
+  const deepPodeQualificar = (d) => !!d && d.status !== "erro";
+  function situacaoDeep(d, curto) {
+    if (!d) return curto ? '<span class="etiqueta pendente">Deep não ligado</span>' : '<div class="msg info">Ainda não ligada. Ligue para qualificar os leads pelo app: a mudança sai no Deep no seu nome.</div>';
+    if (d.status === "ok") return curto ? '<span class="etiqueta enviado">Deep ligado</span>' : '<div class="msg ok">Ligada: no Deep você aparece como <b>' + esc(d.deep_nome || d.deep_email) + "</b> (" + esc(d.deep_email) + ").</div>";
+    if (d.status === "conferindo") return curto ? '<span class="etiqueta neutra">Deep: conferindo</span>' : '<div class="msg info">Login de ' + esc(d.deep_email) + " recebido. O computador da empresa confere na próxima atualização (de hora em hora); já dá para qualificar.</div>";
+    return curto ? '<span class="etiqueta erro">Deep: login com erro</span>' : '<div class="msg erro">' + esc(d.erro || "O Deep recusou esse login.") + " Ligue de novo com o e-mail e a senha certos.</div>";
+  }
+  function formDeepHtml(id, emailSugerido) {
+    return '<form class="form-deep" id="' + id + '" novalidate><div class="campos">' +
+      '<div class="campo"><label for="' + id + '-email">E-mail do Deep</label><input id="' + id + '-email" type="email" maxlength="120" value="' + esc(emailSugerido || "") + '"' + SEM_CORRETOR + "></div>" +
+      '<div class="campo"><label for="' + id + '-senha">Senha do Deep</label><input id="' + id + '-senha" type="password" autocomplete="off"' + SEM_CORRETOR + "></div>" +
+      '</div><div class="acoes"><button class="btn" type="submit">Ligar conta do Deep</button></div><div class="' + id + '-msg"></div>' +
+      '<p class="nota">A senha é cifrada aqui no aparelho; só o computador da automação consegue abrir. Se a senha do Deep mudar, ligue de novo.</p></form>';
+  }
+  function ligarFormDeep(form, alvo, depois) {
+    const box = $("." + form.id + "-msg", form);
+    form.addEventListener("submit", async (ev) => {
+      ev.preventDefault();
+      const email = limparEmail($("#" + form.id + "-email").value), senha = $("#" + form.id + "-senha").value;
+      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return msgEm(box, "erro", "Confira o e-mail do Deep.");
+      if (!senha) return msgEm(box, "erro", "Digite a senha do Deep.");
+      await ocupado($(".btn", form), async () => {
+        try {
+          await api.ligarDeep(alvo, email, await cifrarDeep(email, senha, alvo));
+          aviso("Login do Deep salvo. Ele é conferido na próxima atualização.");
+          depois();
+        } catch (e) { msgEm(box, "erro", esc(traduzErro(e))); }
+      });
+    });
+  }
+
   // --- Qualificar: ficha do lead + qualificar pelo app (a ponte grava no Deep) ---
   const QUALIDADES = [
     ["QUALIFIED", "Qualificado", "enviado"],
@@ -505,7 +554,7 @@
   }
 
   // lista de leads para qualificar; tocar no lead abre a ficha (dados + qualificar)
-  function listaPendencias(rows, quals) {
+  function listaPendencias(rows, quals, pode) {
     quals = quals || {};
     return '<ul class="lista">' + rows.map((r) => {
       const dig = soDigitos(r.telefone);
@@ -526,9 +575,10 @@
         linha("Nome", r.nome_lead, "nome") + linha("Telefone", r.telefone, "telefone") + linha("E-mail", r.email, "email") + linha("CPF/CNPJ", r.documento, "documento") +
         '<div class="acoes"><button type="button" class="btn secundario" data-claude>Copiar para o Claude</button>' +
         (wa ? '<a class="btn secundario" href="https://wa.me/' + wa + '" target="_blank" rel="noopener">WhatsApp</a>' : "") + "</div>" +
-        '<p class="ficha-rot" style="margin:14px 0 6px">Qualificação (vai para o Deep):</p><div class="acoes" style="margin-top:0">' +
-        QUALIDADES.map(([v, rot]) => '<button type="button" class="btn ' + (q && q.qualidade === v ? "" : "secundario") + '" data-qualificar="' + v + '">' + rot + "</button>").join("") +
-        "</div>" +
+        '<p class="ficha-rot" style="margin:14px 0 6px">Qualificação (vai para o Deep no seu nome):</p>' +
+        (pode ? '<div class="acoes" style="margin-top:0">' +
+          QUALIDADES.map(([v, rot]) => '<button type="button" class="btn ' + (q && q.qualidade === v ? "" : "secundario") + '" data-qualificar="' + v + '">' + rot + "</button>").join("") + "</div>"
+          : '<div class="msg info">Para qualificar por aqui, ligue a sua conta do Deep em <button type="button" class="link" data-ir="conta">Minha conta</button>. Assim a mudança sai no Deep no seu nome.</div>') +
         (q && q.status === "pendente" ? '<div class="acoes"><button type="button" class="link" data-desfazer="' + esc(q.id) + '">Desfazer</button></div>' : "") +
         "</div></div>" +
         '<div class="item-lado">' + marca + "</div></li>";
@@ -592,7 +642,7 @@
       return;
     }
     const rows = await api.listar("pendencias_qualificacao", { igual: { responsavel: p.nome_deep }, ordem: ["entrada", "desc"] });
-    const quals = await qualificacoesDe(rows);
+    const [quals, meuDeep] = await Promise.all([qualificacoesDe(rows), deepDe(p.user_id)]);
     if (!vivo()) return;
     rows._quals = quals;
     const falta = rows.filter((r) => !quals[r.deep_lead_id] || quals[r.deep_lead_id].status === "erro").length;
@@ -602,7 +652,7 @@
       '<div class="secao"><div class="secao-topo"><h1>Falta qualificar</h1><span class="etiqueta ' + (falta ? "erro" : "enviado") + '">' + fmtNum(falta) + " lead" + (falta === 1 ? "" : "s") + "</span></div>" +
       '<p class="nota">Seus leads deste mês no Deep com a qualificação (Assertiva) em branco' + (foto ? " · conferido " + fmtQuando(foto) : "") +
       ". Toque no lead para ver os dados, copiar e qualificar aqui mesmo: a qualificação vai para o Deep na próxima atualização.</p></div>" +
-      (rows.length ? '<input class="busca" id="q-busca" type="search" placeholder="Buscar por nome, telefone ou e-mail">' + listaPendencias(rows, quals) : '<div class="vazio">Tudo qualificado. 👏</div>');
+      (rows.length ? '<input class="busca" id="q-busca" type="search" placeholder="Buscar por nome, telefone ou e-mail">' + listaPendencias(rows, quals, deepPodeQualificar(meuDeep)) : '<div class="vazio">Tudo qualificado. 👏</div>');
     ligarQualificar(conteudo(), rows, () => ir("qualificar"));
     const busca = $("#q-busca");
     if (busca) busca.addEventListener("input", () => {
@@ -958,7 +1008,8 @@
       soConvite ? semApp() : api.listar("gravacoes", { igual: { user_id: userId }, ordem: ["criado_em", "desc"], limite: 50 }),
     ]);
     if (!vivo()) return;
-    pend._quals = await qualificacoesDe(pend);
+    const [qx, meuDeepG] = await Promise.all([qualificacoesDe(pend), deepDe(S.perfil.user_id)]);
+    pend._quals = qx;
     const fotoX = (await fotosDe([x]))[x.user_id];
     if (!vivo()) return;
     const secao = (titulo, n, corpo) => '<details class="secao cartao"' + (n ? " open" : "") + '><summary style="cursor:pointer"><h2 style="display:inline">' + titulo + '</h2> <span class="etiqueta neutra">' + fmtNum(n) + "</span></summary><div style=\"margin-top:12px\">" + corpo + "</div></details>";
@@ -967,7 +1018,7 @@
       '<div class="secao ficha-topo">' + avatarHtml(x.nome, fotoX, 72) + '<div><h1>' + esc(x.nome) + '</h1><p class="nota">' + esc(x.email) + (x.nome_deep ? " · no Deep: " + esc(x.nome_deep) : " · sem nome do Deep ligado") +
       (soConvite ? " · ainda sem conta no app (" + (x.liberado ? "acesso liberado" : "acesso travado") + ")" : "") + "</p></div></div>" +
       '<div class="secao"><h2 style="margin-bottom:6px">Números de ' + rotuloPeriodo(pr) + "</h2>" + periodoHtml() + (x.nome_deep ? numerosDesempenho(somarDias(des)) : '<div class="vazio">Sem nome do Deep ligado: ajuste em Pessoas e convites.</div>') + "</div>" +
-      secao("Falta qualificar", pend.length, pend.length ? listaPendencias(pend, pend._quals) : '<div class="vazio">Nada pendente.</div>') +
+      secao("Falta qualificar", pend.length, pend.length ? listaPendencias(pend, pend._quals, deepPodeQualificar(meuDeepG)) : '<div class="vazio">Nada pendente.</div>') +
       secao("Reuniões lançadas no app", reun.length, reun.length ? '<ul class="lista">' + reun.map((r) => itemReuniao(r, false)).join("") + "</ul>" : '<div class="vazio">Nenhuma reunião lançada pelo app.</div>') +
       (rel.length ? secao("Relatórios pós-reunião (antigos)", rel.length, '<ul class="lista">' + rel.map((r) => itemRelatorio(r, false)).join("") + "</ul>") : "") +
       secao("Gravações enviadas pelo app", grav.length, grav.length ? '<ul class="lista">' + grav.map(itemGravacao).join("") + "</ul>" : '<div class="vazio">Nenhuma gravação enviada pelo app.</div>');
@@ -976,11 +1027,14 @@
   };
 
   telas.pessoas = async (vivo) => {
-    const [conv, perfis] = await Promise.all([
+    const souAdm = S.perfil.papel === "admin";
+    const [conv, perfis, logins] = await Promise.all([
       api.listar("convites", { ordem: ["nome", "asc"] }),
       api.listar("perfis", { ordem: ["nome", "asc"] }),
+      souAdm ? api.listar("deep_logins", {}) : [],
     ]);
     if (!vivo()) return;
+    const deepPor = Object.fromEntries(logins.map((d) => [d.user_id, d]));
     const porEmail = Object.fromEntries(perfis.map((x) => [x.email, x]));
     const emails = Array.from(new Set(conv.map((c) => c.email).concat(perfis.map((x) => x.email))));
     const pessoas = emails.map((e) => {
@@ -1009,7 +1063,9 @@
         return '<li class="item"><div class="item-corpo"><div class="item-titulo">' + esc(x.nome || x.email) + "</div>" +
           '<div class="item-linha">' + esc(x.email) + " · " + esc(papelTxt[x.papel] || x.papel || "") + "</div>" +
           '<div class="item-linha">Deep: ' + (x.nome_deep ? esc(x.nome_deep) : "<i>não ligado</i>") + " · Planilha: " + (x.nome_planilha ? esc(x.nome_planilha) : "<i>não ligado</i>") + " · Pasta: " + (x.pasta_drive_id ? "ligada" : "<i>não ligada</i>") + "</div>" +
+          (souAdm && x.conta ? '<div class="form-deep-pessoa" data-form-deep="' + esc(x.conta.user_id) + '" hidden>' + formDeepHtml("fd-" + x.conta.user_id.slice(0, 8), (deepPor[x.conta.user_id] || {}).deep_email || x.email) + "</div>" : "") +
           '</div><div class="item-lado">' + sit +
+          (souAdm && x.conta ? situacaoDeep(deepPor[x.conta.user_id], true) + '<button class="btn pequeno secundario" data-abrir-deep="' + esc(x.conta.user_id) + '">Login do Deep</button>' : "") +
           '<button class="btn pequeno secundario" data-editar="' + esc(x.email) + '">Editar</button>' +
           (!x.conta && x.liberado ? '<button class="btn pequeno" data-convite="' + esc(x.email) + '">Enviar convite</button>' +
             '<button class="btn pequeno secundario" data-copiar-convite="' + esc(x.email) + '">Copiar convite</button>' : "") +
@@ -1018,6 +1074,11 @@
           "</div></li>";
       }).join("") + "</ul></div>";
 
+    $$("[data-abrir-deep]").forEach((b) => b.addEventListener("click", () => {
+      const caixa = $('[data-form-deep="' + b.dataset.abrirDeep + '"]');
+      caixa.hidden = !caixa.hidden;
+    }));
+    $$("[data-form-deep]").forEach((caixa) => ligarFormDeep($("form", caixa), caixa.dataset.formDeep, () => ir("pessoas")));
     $("#p-copiar").addEventListener("click", async () => {
       try { await navigator.clipboard.writeText(linkApp); aviso("Link copiado: " + linkApp); } catch (e) { prompt("Copie o link do app:", linkApp); }
     });
@@ -1130,8 +1191,10 @@
   }
 
   // --- Minha conta: nome que aparece no app e senha ---
-  telas.conta = async () => {
+  telas.conta = async (vivo) => {
     const p = S.perfil;
+    const meuDeep = await deepDe(p.user_id);
+    if (!vivo()) return;
     const papelTxt = { especialista: "Especialista", gerente: "Gerente", admin: "Administração" };
     conteudo().innerHTML =
       '<div class="secao"><h1>Minha conta</h1><p class="nota">' + esc(p.email) + " · " + esc(papelTxt[p.papel] || p.papel) + "</p></div>" +
@@ -1141,6 +1204,9 @@
       '<input id="c-foto-arq" type="file" accept="image/*" hidden>' +
       (S.fotoUrl ? '<button class="btn secundario" type="button" id="c-foto-tirar">Remover</button>' : "") + "</div></div>" +
       '<p class="nota">Aparece no topo do app e para a gestão. A foto é recortada em quadrado automaticamente.</p><div id="c-foto-msg"></div></div>' +
+      '<div class="cartao secao" id="c-deep-cartao"><h2 style="margin-bottom:12px">Sua conta do Deep Sales</h2>' + situacaoDeep(meuDeep) +
+      formDeepHtml("f-deep", meuDeep ? meuDeep.deep_email : p.email) +
+      (meuDeep ? '<div class="acoes"><button type="button" class="btn secundario" id="c-deep-desligar">Desligar do Deep</button></div>' : "") + "</div>" +
       '<form class="cartao secao" id="f-nome" novalidate><h2 style="margin-bottom:12px">Nome que aparece no app</h2><div class="campos">' +
       '<div class="campo largo"><label for="c-meu-nome">Nome</label><input id="c-meu-nome" maxlength="80" autocomplete="name" value="' + esc(p.nome) + '"><small>Aparece no topo do app, para a gestão e nas notas que o app grava no Deep.</small></div>' +
       '</div><div class="acoes"><button class="btn" type="submit">Salvar nome</button></div><div id="c-nome-msg"></div></form>' +
@@ -1151,6 +1217,13 @@
       '</div><div class="acoes"><button class="btn" type="submit">Trocar senha</button></div><div id="c-senha-msg"></div></form>' +
       '<div class="secao"><button class="btn secundario" id="c-sair" type="button">Sair do app</button></div>';
     $("#c-sair").addEventListener("click", () => api.sair());
+    ligarFormDeep($("#f-deep"), p.user_id, () => ir("conta"));
+    const desl = $("#c-deep-desligar");
+    if (desl) desl.addEventListener("click", async () => {
+      if (!confirm("Desligar a sua conta do Deep do app? Você deixa de qualificar por aqui até ligar de novo.")) return;
+      try { await api.desligarDeep(p.user_id); aviso("Conta do Deep desligada."); ir("conta"); }
+      catch (e) { aviso(traduzErro(e)); }
+    });
     const fotoMsg = $("#c-foto-msg");
     $("#c-foto-arq").addEventListener("change", async (ev) => {
       const f = ev.target.files[0];

@@ -9,5 +9,9 @@ window.APP_CONFIG = {
   // projeto Google Cloud ldp-automacao-planilhas, tela de consentimento EXTERNA em modo teste: so entra quem estiver na lista de
   // "Usuarios de teste" (Google Auth Platform > Publico). Origens liberadas:
   // https://emissaocontrato-lgtm.github.io e http://localhost:8766. Nao e segredo.
+  // Chave PUBLICA (RSA-OAEP) para cifrar a senha do Deep de cada pessoa no
+  // proprio aparelho. A privada so existe no PC da ponte (DPAPI,
+  // APP_ONLINE_DEEP_CHAVE). Nao e segredo.
+  deepChavePublica: "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAs/189sPwhIyH97gOGts8E5gQQIbgZ/JjebABKiSmJWUAbtUP1Cimhrw5evvEBRA12HBw8DxEc5i3NLXnwAksNeziHpuNAruq0Scbx5cfpzQ5nEn4V/7Ys2Cagg//R1q6cOBUVD5bfDUQ1e+/pY1SazzYbmW1hVAf6OFSKcQ8H/ANVwAQLtiAh+V2WabenF4xqkX8k2L/h6dhRJU4f8bm0h76eonxw4Pi7hIRolkXz87fWe49Paf8WKvuFloh1FhJdlJHIICWIanKREsOfxnlFLZRCE70/lERWPLF/eeckEUCUDbCXeyXbltYzt9nQOhEgwHbXq6RqkIqFJKe7FGsbQIDAQAB",
   googleClientId: "822154171753-0p1s10fff38p9837n0a89hfvhnbfh2eb.apps.googleusercontent.com",
 };

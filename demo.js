@@ -21,7 +21,8 @@
     { user_id: "u-eva", email: "eva@exemplo.test", nome: "Especialista Eva", nome_planilha: "EVA", nome_deep: "Especialista Eva", pasta_drive_id: "pasta-eva", papel: "especialista", ativo: true },
     { user_id: "u-gerente", email: "gerente@exemplo.test", nome: "Gerente Online", nome_planilha: null, nome_deep: null, pasta_drive_id: null, papel: "gerente", ativo: true },
   ];
-  const eu = p === "gerente" ? perfis[5] : perfis[0];
+  const eu = p === "gerente" || p === "admin" ? perfis[5] : perfis[0];
+  if (p === "admin") eu.papel = "admin"; // ?demo=admin: visao da adm (Login do Deep em Pessoas e convites)
 
   const nomesLeads = ["Ana Souza", "Bruno Lima", "Carla Mendes", "Diego Rocha", "Elisa Prado", "Fabio Nunes", "Gabriela Reis", "Henrique Alves", "Isabela Costa", "Joao Pedro Martins", "Karen Duarte", "Leonardo Pires"];
   const etapas = ["Primeiro contato", "Em atendimento", "Reunião agendada", "Reunião realizada"];
@@ -86,13 +87,13 @@
       desempenho_dia.push({ responsavel: m.responsavel, dia: d(hojeD.getDate() - 1 - i), dados, foto_em: m.foto_em });
     }
   });
-  const T = { perfis, pendencias_qualificacao: pendencias, desempenho, desempenho_dia, qualificacoes: [], reunioes_anteriores, relatorios_reuniao, gravacoes, convites, sincronizacoes };
+  const T = { perfis, pendencias_qualificacao: pendencias, desempenho, desempenho_dia, qualificacoes: [], deep_logins: [], reunioes_anteriores, relatorios_reuniao, gravacoes, convites, sincronizacoes };
   const gerente = eu.papel !== "especialista";
   const visivel = (tab, r) => {
     if (gerente) return true;
     if (tab === "perfis") return r.user_id === eu.user_id;
     if (tab === "convites" || tab === "sincronizacoes") return false;
-    if (tab === "qualificacoes") return r.user_id === eu.user_id;
+    if (tab === "qualificacoes" || tab === "deep_logins") return r.user_id === eu.user_id;
     if (tab === "pendencias_qualificacao" || tab === "desempenho" || tab === "desempenho_dia") return r.responsavel === eu.nome_deep;
     return r.user_id === eu.user_id;
   };
@@ -127,6 +128,12 @@
       const row = { id: "n" + seq++, user_id: eu.user_id, status: "pendente", criado_em: new Date().toISOString(), ...obj };
       T[tab].push(row); return espera(row);
     },
+    async ligarDeep(alvo, email, cifrada) {
+      T.deep_logins = T.deep_logins.filter((r) => r.user_id !== alvo);
+      T.deep_logins.push({ user_id: alvo, deep_email: email, senha_cifrada: cifrada, status: "conferindo", atualizado_em: new Date().toISOString() });
+      return espera(true);
+    },
+    async desligarDeep(userId) { T.deep_logins = T.deep_logins.filter((r) => r.user_id !== userId); return espera(true); },
     async apagar(tab, id) { T[tab] = T[tab].filter((r) => r.id !== id); return espera(true); },
     async atualizar(tab, chave, obj) {
       const [c, v] = Object.entries(chave)[0];
