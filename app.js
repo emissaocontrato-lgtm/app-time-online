@@ -298,7 +298,7 @@
     $("#b-sair2").addEventListener("click", () => api.sair());
   }
 
-  const ABAS_ESP = [["inicio", "Início"], ["qualificar", "Qualificar"], ["reunioes", "Reuniões"], ["posreuniao", "Pós-reunião"]];
+  const ABAS_ESP = [["inicio", "Início"], ["qualificar", "Qualificar"], ["reunioes", "Reuniões"]];
   const ABAS_GER = [["time", "Time"], ["pessoas", "Pessoas e convites"], ["ponte", "Atualizações"]];
   function permitido(t) {
     if (t === "gravacao") return S.especialista;
@@ -366,11 +366,9 @@
       '<div class="secao">' + numeros([
         [fmtNum(pend.length), "Falta qualificar", { ir: "qualificar", destaque: pend.length > 0 }],
         [fmtNum(reun.length), "Reuniões lançadas no mês", { ir: "reunioes" }],
-        [fmtNum(rel.length), "Relatórios pós-reunião no mês", { ir: "posreuniao" }],
       ].concat(comErro ? [[fmtNum(comErro), "Lançamentos com erro no envio", { destaque: true }]] : [])) + "</div>" +
       '<div class="secao"><div class="acoes" style="margin-top:0">' +
       '<button class="btn" data-ir="reunioes">Lançar reunião</button>' +
-      '<button class="btn" data-ir="posreuniao">Relatório pós-reunião</button>' +
       '<button class="btn secundario" data-ir="gravacao">Enviar gravação</button></div></div>' +
       '<div class="secao"><div class="secao-topo"><h2>Meus números em ' + nomeMes(mes) + "</h2></div>" +
       (p.nome_deep ? numerosDesempenho(des[0] && des[0].dados) : '<div class="vazio">Seu nome no Deep ainda não foi ligado ao app. Avise a gestão.</div>') + "</div>";
@@ -440,7 +438,10 @@
       '<div class="campo"><label for="r-entrada">Quando o lead entrou</label><input id="r-entrada" type="date" required max="' + hoje + '"><small>Data aproximada, se não souber o dia.</small></div>' +
       '<div class="campo"><label for="r-data">Data da reunião</label><input id="r-data" type="date" required max="' + hoje + '" value="' + hoje + '"></div>' +
       '<div class="campo"><label for="r-min">Duração (minutos)</label><input id="r-min" type="number" inputmode="numeric" min="1" max="600" step="1" required></div>' +
-      '<div class="campo largo"><label for="r-resumo">Resumo do que foi tratado</label><textarea id="r-resumo" required maxlength="3000" placeholder="Perfil do cliente, o que foi apresentado, objeções, próximos passos…"></textarea><small id="r-cont">0 / 3000</small></div>' +
+      '<div class="campo"><label for="r-res">Resultado</label><select id="r-res" required><option value="">Escolha…</option>' +
+      Object.entries(RESULTADOS).map(([k, v]) => '<option value="' + k + '">' + v + "</option>").join("") + "</select></div>" +
+      '<div class="campo largo"><label for="r-prox">Próximo passo</label><input id="r-prox" maxlength="200" placeholder="Ex.: mandar simulação até sexta"></div>' +
+      '<div class="campo largo"><label for="r-resumo">Resumo e feedback da reunião</label><textarea id="r-resumo" required maxlength="3000" placeholder="Perfil do cliente, o que foi apresentado, o que gostou, objeções, combinados…"></textarea><small id="r-cont">0 / 3000</small></div>' +
       '</div><div id="r-destino" class="msg info" hidden></div>' +
       '<div class="acoes"><button class="btn" type="submit">Lançar reunião</button></div><div id="r-msg"></div></form>' +
       '<div class="secao"><div class="secao-topo"><h2>Minhas reuniões lançadas</h2></div><div id="r-lista"><p class="carregando">Carregando…</p></div></div>';
@@ -464,6 +465,8 @@
         data_entrada_lead: $("#r-entrada").value,
         data_reuniao: $("#r-data").value,
         duracao_min: Number($("#r-min").value),
+        resultado: $("#r-res").value,
+        proximo_passo: $("#r-prox").value.trim() || null,
         resumo: $("#r-resumo").value.trim(),
       };
       if (obj.nome_lead.split(/\s+/).length < 2) return msgEm(box, "erro", "Escreva o nome completo do cliente.");
@@ -475,6 +478,7 @@
       if (obj.data_reuniao > hojeISO()) return msgEm(box, "erro", "A data da reunião não pode ser no futuro.");
       if (obj.data_entrada_lead > obj.data_reuniao) return msgEm(box, "erro", "O lead não pode ter entrado depois da reunião. Confira as datas.");
       if (!Number.isInteger(obj.duracao_min) || obj.duracao_min < 1 || obj.duracao_min > 600) return msgEm(box, "erro", "Duração em minutos, entre 1 e 600.");
+      if (!obj.resultado) return msgEm(box, "erro", "Escolha o resultado da reunião.");
       if (obj.resumo.length < 10) return msgEm(box, "erro", "Escreva o resumo do que foi tratado (pelo menos uma frase).");
       await ocupado($("#f-reu .btn"), async () => {
         try {
@@ -505,6 +509,7 @@
     return '<li class="item"><div class="item-corpo">' +
       '<div class="item-titulo">' + esc(r.nome_lead) + "</div>" +
       '<div class="item-linha">Reunião em ' + fmtData(r.data_reuniao) + " · " + fmtNum(r.duracao_min) + " min · lead desde " + fmtData(r.data_entrada_lead) + (contato ? " · " + contato : "") + "</div>" +
+      (r.resultado ? '<div class="item-linha">Resultado: ' + esc(RESULTADOS[r.resultado] || r.resultado) + (r.proximo_passo ? " · Próximo passo: " + esc(r.proximo_passo) : "") + "</div>" : "") +
       (r.resumo ? '<div class="item-texto">' + esc(r.resumo) + "</div>" : "") +
       (r.status === "enviado" && r.linha_planilha ? '<div class="item-linha">Na planilha, linha ' + esc(r.linha_planilha) + "</div>" : "") +
       (r.status === "erro" && r.erro ? '<div class="item-linha" style="color:var(--erro)">Planilha: ' + esc(r.erro) + "</div>" : "") +
@@ -533,56 +538,8 @@
     }));
   }
 
-  // --- Relatorio pos-reuniao (vira nota no Deep) ---
-  telas.posreuniao = async (vivo) => {
-    const hoje = hojeISO();
-    conteudo().innerHTML =
-      '<div class="secao"><h1>Relatório pós-reunião</h1>' +
-      '<p class="nota">O feedback vira uma nota no card do lead no Deep, na próxima atualização. Telefone ou e-mail servem para achar o lead certo.</p></div>' +
-      '<form class="cartao secao" id="f-rel" novalidate><div class="campos">' +
-      '<div class="campo largo"><label for="f-nome">Nome do lead</label><input id="f-nome" required maxlength="120" autocomplete="off"></div>' +
-      '<div class="campo"><label for="f-tel">Telefone</label><input id="f-tel" type="tel" inputmode="tel" maxlength="30" autocomplete="off" placeholder="(51) 99999-9999"></div>' +
-      '<div class="campo"><label for="f-email">E-mail</label><input id="f-email" type="email" inputmode="email" maxlength="120" autocomplete="off"></div>' +
-      '<div class="campo"><label for="f-data">Data da reunião</label><input id="f-data" type="date" required max="' + hoje + '" value="' + hoje + '"></div>' +
-      '<div class="campo"><label for="f-res">Resultado</label><select id="f-res" required><option value="">Escolha…</option>' +
-      Object.entries(RESULTADOS).map(([k, v]) => '<option value="' + k + '">' + v + "</option>").join("") + "</select></div>" +
-      '<div class="campo largo"><label for="f-prox">Próximo passo</label><input id="f-prox" maxlength="200" placeholder="Ex.: mandar simulação até sexta"></div>' +
-      '<div class="campo largo"><label for="f-fb">Feedback da reunião</label><textarea id="f-fb" required maxlength="3000" placeholder="Perfil do cliente, o que gostou, objeções, combinados…"></textarea><small id="f-cont">0 / 3000</small></div>' +
-      '</div><div class="acoes"><button class="btn" type="submit">Salvar relatório</button></div><div id="f-msg"></div></form>' +
-      '<div class="secao"><div class="secao-topo"><h2>Meus relatórios</h2></div><div id="f-lista"><p class="carregando">Carregando…</p></div></div>';
-    $("#f-fb").addEventListener("input", () => { $("#f-cont").textContent = $("#f-fb").value.length + " / 3000"; });
-    $("#f-rel").addEventListener("submit", async (ev) => {
-      ev.preventDefault();
-      const box = $("#f-msg");
-      const obj = {
-        nome_lead: $("#f-nome").value.trim(),
-        telefone_lead: $("#f-tel").value.trim() || null,
-        email_lead: $("#f-email").value.trim().toLowerCase() || null,
-        data_reuniao: $("#f-data").value,
-        resultado: $("#f-res").value,
-        proximo_passo: $("#f-prox").value.trim() || null,
-        feedback: $("#f-fb").value.trim(),
-      };
-      if (obj.nome_lead.length < 3) return msgEm(box, "erro", "Escreva o nome do lead.");
-      if (!obj.telefone_lead && !obj.email_lead) return msgEm(box, "erro", "Preencha o telefone ou o e-mail do lead (é assim que achamos o card no Deep).");
-      if (obj.telefone_lead && soDigitos(obj.telefone_lead).length < 10) return msgEm(box, "erro", "Telefone com DDD, por favor.");
-      if (obj.email_lead && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(obj.email_lead)) return msgEm(box, "erro", "Confira o e-mail do lead.");
-      if (!obj.data_reuniao || obj.data_reuniao > hojeISO()) return msgEm(box, "erro", "Confira a data da reunião (não pode ser no futuro).");
-      if (!obj.resultado) return msgEm(box, "erro", "Escolha o resultado da reunião.");
-      if (obj.feedback.length < 10) return msgEm(box, "erro", "Escreva o feedback (pelo menos uma frase).");
-      await ocupado($("#f-rel .btn"), async () => {
-        try {
-          await api.inserir("relatorios_reuniao", obj);
-          $("#f-rel").reset(); $("#f-data").value = hojeISO(); $("#f-cont").textContent = "0 / 3000";
-          msgEm(box, "", "");
-          aviso("Relatório salvo. Vai para o Deep na próxima atualização.");
-          carregarRelatorios(vivo);
-        } catch (e) { msgEm(box, "erro", esc(traduzErro(e))); }
-      });
-    });
-    await carregarRelatorios(vivo);
-  };
-
+  // Relatorio pos-reuniao: a aba foi juntada com Reunioes (01/12/2026). Os relatorios
+  // antigos (tabela relatorios_reuniao) ainda aparecem na ficha da pessoa para o gerente.
   function itemRelatorio(r, podeApagar) {
     const contato = [r.telefone_lead, r.email_lead].filter(Boolean).map(esc).join(" · ");
     return '<li class="item"><div class="item-corpo">' +
@@ -594,14 +551,6 @@
       '</div><div class="item-lado">' + etiquetaStatus(r, "Nota no Deep", "Aguardando envio") +
       (podeApagar && r.status === "pendente" ? '<button class="btn pequeno perigo" data-apagar="relatorios_reuniao" data-id="' + esc(r.id) + '">Apagar</button>' : "") +
       "</div></li>";
-  }
-
-  async function carregarRelatorios(vivo) {
-    const rows = await api.listar("relatorios_reuniao", { igual: { user_id: S.perfil.user_id }, ordem: ["criado_em", "desc"], limite: 200 });
-    if (!vivo()) return;
-    const el = $("#f-lista");
-    el.innerHTML = rows.length ? '<ul class="lista">' + rows.map((r) => itemRelatorio(r, true)).join("") + "</ul>" : '<div class="vazio">Nenhum relatório ainda.</div>';
-    ligarApagar(el, () => carregarRelatorios(vivo));
   }
 
   // --- Enviar gravacao (direto para a pasta da pessoa no Drive) ---
@@ -763,12 +712,11 @@
       '<div class="secao">' + numeros([
         [fmtNum(totalPend), "Falta qualificar (hoje, time todo)", { destaque: totalPend > 0 }],
         [fmtNum(reun.length), "Reuniões lançadas no app em " + nomeMes(mes)],
-        [fmtNum(rel.length), "Relatórios pós-reunião em " + nomeMes(mes)],
         [fmtNum(totalErros), "Lançamentos com erro no envio", { ir: totalErros ? "ponte" : null, destaque: totalErros > 0 }],
       ]) + "</div>" +
       '<div class="secao"><div class="tabela-rolagem"><table><thead><tr>' +
       '<th>Especialista</th><th class="num">Falta qualificar</th><th class="num">Leads</th><th class="num">Qualificados</th><th class="num">Reuniões (Deep)</th>' +
-      '<th class="num">Clientes antigos</th><th class="num">Pós-reunião (app)</th><th class="num">Gravações</th><th class="num">Vendas</th><th class="num">Erros</th>' +
+      '<th class="num">Clientes antigos</th><th class="num">Reuniões (app)</th><th class="num">Gravações</th><th class="num">Vendas</th><th class="num">Erros</th>' +
       "</tr></thead><tbody>" +
       (time.length ? time.map((x) => {
         const d = desPor[x.nome_deep] || {};
@@ -776,7 +724,7 @@
         return '<tr class="clicavel" data-pessoa="' + esc(x.user_id) + '"><td><b>' + esc(x.nome) + "</b></td>" +
           '<td class="num' + (pq ? " alerta-num" : "") + '">' + (x.nome_deep ? fmtNum(pq) : "—") + "</td>" +
           '<td class="num">' + v(d.leads) + '</td><td class="num">' + v(d.qualificados) + '</td><td class="num">' + v(d.reunioes_deep) + "</td>" +
-          '<td class="num">' + v(d.reunioes_antigos) + '</td><td class="num">' + fmtNum(relPor[x.user_id] || 0) + '</td><td class="num">' + v(d.gravacoes) + "</td>" +
+          '<td class="num">' + v(d.reunioes_antigos) + '</td><td class="num">' + fmtNum(reuPor[x.user_id] || 0) + '</td><td class="num">' + v(d.gravacoes) + "</td>" +
           '<td class="num">' + v(d.vendas) + '</td><td class="num' + (er ? " alerta-num" : "") + '">' + fmtNum(er) + "</td></tr>";
       }).join("") : '<tr><td colspan="10" style="text-align:center;color:var(--suave)">Ninguém do time criou a conta ainda.</td></tr>') +
       "</tbody></table></div>" +
@@ -805,8 +753,8 @@
       '<div class="secao"><h1>' + esc(x.nome) + '</h1><p class="nota">' + esc(x.email) + (x.nome_deep ? " · no Deep: " + esc(x.nome_deep) : " · sem nome do Deep ligado") + "</p></div>" +
       '<div class="secao"><h2 style="margin-bottom:10px">Números de ' + nomeMes(mes) + "</h2>" + (x.nome_deep ? numerosDesempenho(des[0] && des[0].dados) : '<div class="vazio">Sem nome do Deep ligado: ajuste em Pessoas e convites.</div>') + "</div>" +
       secao("Falta qualificar", pend.length, pend.length ? listaPendencias(pend) : '<div class="vazio">Nada pendente.</div>') +
-      secao("Relatórios pós-reunião", rel.length, rel.length ? '<ul class="lista">' + rel.map((r) => itemRelatorio(r, false)).join("") + "</ul>" : '<div class="vazio">Nenhum relatório.</div>') +
       secao("Reuniões lançadas no app", reun.length, reun.length ? '<ul class="lista">' + reun.map((r) => itemReuniao(r, false)).join("") + "</ul>" : '<div class="vazio">Nenhuma reunião lançada pelo app.</div>') +
+      (rel.length ? secao("Relatórios pós-reunião (antigos)", rel.length, '<ul class="lista">' + rel.map((r) => itemRelatorio(r, false)).join("") + "</ul>") : "") +
       secao("Gravações enviadas pelo app", grav.length, grav.length ? '<ul class="lista">' + grav.map(itemGravacao).join("") + "</ul>" : '<div class="vazio">Nenhuma gravação enviada pelo app.</div>');
   };
 
