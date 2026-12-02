@@ -66,6 +66,7 @@
     planilha_reunioes: "Reuniões de período anterior → planilha",
     notas_deep: "Resumos e feedbacks → Deep",
     logins_deep: "Logins do Deep (conferência)",
+    avaliacoes: "Avaliações de atendimento (Drive)",
     qualificacoes_deep: "Qualificações → Deep",
     pendencias_qualificacao: "Falta qualificar (Deep)",
     desempenho: "Números de desempenho",
@@ -398,7 +399,7 @@
   }
 
   const ABAS_ESP = [["inicio", "Início"], ["qualificar", "Qualificar"], ["reunioes", "Reuniões"]];
-  const ABAS_GER = [["time", "Time"], ["pessoas", "Pessoas e convites"], ["ponte", "Atualizações"]];
+  const ABAS_GER = [["time", "Time"], ["performance", "Performance"], ["pessoas", "Pessoas e convites"], ["ponte", "Atualizações"]];
   function permitido(t) {
     if (t === "gravacao") return S.especialista;
     if (t === "conta") return !!S.perfil;
@@ -930,6 +931,85 @@
   // ------------------------------------------------------------------
   // Telas do gerente
   // ------------------------------------------------------------------
+  // --- Performance (gestao): reunioes, gravacoes e avaliacoes de atendimento por especialista ---
+  // Avaliacoes = docs da pasta AVALIACOES do Drive (feitos no Cowork), lidos pela ponte.
+  // Cada media usa so as avaliacoes daquela pessoa no periodo que tem aquela nota.
+  const CRITERIOS = [["clareza", "Clareza"], ["autoridade", "Autoridade"], ["dominio", "Domínio do produto"], ["estrutura", "Estrutura narrativa"], ["conducao", "Condução estratégica"]];
+  const fmtNota = (n) => (n === null || n === undefined || isNaN(n) ? "—" : Number(n).toFixed(1).replace(".", ","));
+  function media(rows, campo) {
+    const v = rows.map((r) => r[campo]).filter((x) => x !== null && x !== undefined).map(Number);
+    return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null;
+  }
+  function notaHtml(n) {
+    if (n === null || n === undefined) return '<span class="item-linha">—</span>';
+    const cls = n >= 8 ? "enviado" : n >= 7 ? "pendente" : "erro";
+    return '<span class="etiqueta ' + cls + ' nota">' + fmtNota(n) + "</span>";
+  }
+  function listaAvaliacoes(rows, nomePor) {
+    return '<ul class="lista">' + rows.map((a) =>
+      '<li class="item"><div class="item-corpo"><div class="item-titulo">' + esc(a.nome_doc || "Avaliação") + "</div>" +
+      '<div class="item-linha">' + (nomePor ? esc(nomePor(a)) + " · " : "") + "avaliada em " + fmtData(a.data) + "</div>" +
+      '<div class="item-linha">' + CRITERIOS.map(([k, rot]) => esc(rot) + " " + fmtNota(a[k])).join(" · ") + "</div></div>" +
+      '<div class="item-lado">' + notaHtml(a.geral === null ? null : Number(a.geral)) +
+      (a.link ? '<a class="btn pequeno secundario" href="' + esc(a.link) + '" target="_blank" rel="noopener">Abrir</a>' : "") + "</div></li>").join("") + "</ul>";
+  }
+
+  telas.performance = async (vivo) => {
+    const pr = S.periodo;
+    const [perfis, conv, des, aval] = await Promise.all([
+      api.listar("perfis", { ordem: ["nome", "asc"] }),
+      api.listar("convites", { ordem: ["nome", "asc"] }),
+      api.listar("desempenho_dia", { desde: { dia: pr.de }, ate: { dia: pr.ate } }),
+      api.listar("avaliacoes", { desde: { data: pr.de }, ate: { data: pr.ate }, ordem: ["data", "desc"] }),
+    ]);
+    if (!vivo()) return;
+    const comConta = new Set(perfis.map((x) => x.email));
+    const time = perfis.filter((x) => x.ativo && x.nome_deep && x.papel === "especialista")
+      .concat(conv.filter((c) => !comConta.has(c.email) && c.nome_deep && c.papel === "especialista").map((c) => ({ ...c, user_id: null, chave: "c:" + c.email })))
+      .sort((a, b) => String(a.nome).localeCompare(String(b.nome), "pt-BR"));
+    const desPor = {};
+    des.forEach((d) => { (desPor[d.responsavel] = desPor[d.responsavel] || []).push(d); });
+    Object.keys(desPor).forEach((k) => { desPor[k] = somarDias(desPor[k]); });
+    const avPor = {};
+    aval.forEach((a) => { (avPor[a.responsavel] = avPor[a.responsavel] || []).push(a); });
+    const doTime = aval.filter((a) => time.some((x) => x.nome_deep === a.responsavel));
+    const v = (x) => (x === undefined || x === null ? "—" : fmtNum(x));
+    const somaTime = (campo) => time.reduce((s, x) => s + ((desPor[x.nome_deep] || {})[campo] || 0), 0);
+    const nomePorDeep = Object.fromEntries(time.map((x) => [x.nome_deep, x.nome]));
+    const fotos = await fotosDe(time);
+    if (!vivo()) return;
+    const mediaTime = media(doTime, "geral");
+    conteudo().innerHTML =
+      '<div class="secao"><div class="secao-topo"><h1>Performance</h1></div>' +
+      '<p class="nota">Período: <b>' + rotuloPeriodo(pr) + "</b></p>" + periodoHtml() + "</div>" +
+      '<div class="secao">' + numeros([
+        [fmtNota(mediaTime), "Nota média das avaliações (time)", { destaque: mediaTime !== null && mediaTime < 7 }],
+        [fmtNum(doTime.length), "Avaliações de atendimento"],
+        [fmtNum(somaTime("reunioes_deep") + somaTime("reunioes_antigos")), "Reuniões (Deep + clientes antigos)"],
+        [fmtNum(somaTime("gravacoes")), "Gravações subidas no Drive"],
+      ]) + "</div>" +
+      '<div class="secao"><div class="tabela-rolagem"><table><thead><tr>' +
+      '<th>Especialista</th><th class="num">Reuniões</th><th class="num">Gravações</th><th class="num">Avaliações</th><th class="num">Nota média</th>' +
+      CRITERIOS.map(([, rot]) => '<th class="num">' + esc(rot) + "</th>").join("") + '<th class="num">Última avaliação</th>' +
+      "</tr></thead><tbody>" +
+      (time.length ? time.map((x) => {
+        const d = desPor[x.nome_deep] || { ...ZERO_DES }, av = avPor[x.nome_deep] || [];
+        const reun = (d.reunioes_deep === undefined && d.reunioes_antigos === undefined) ? null : (d.reunioes_deep || 0) + (d.reunioes_antigos || 0);
+        return '<tr class="clicavel" data-pessoa="' + esc(x.chave || x.user_id) + '"><td><span class="pessoa-nome">' + avatarHtml(x.nome, fotos[x.user_id], 30) + "<b>" + esc(x.nome) + "</b></span></td>" +
+          '<td class="num">' + v(reun) + '</td><td class="num">' + v(d.gravacoes) + '</td><td class="num">' + fmtNum(av.length) + "</td>" +
+          '<td class="num">' + notaHtml(media(av, "geral")) + "</td>" +
+          CRITERIOS.map(([k]) => '<td class="num">' + fmtNota(media(av, k)) + "</td>").join("") +
+          '<td class="num">' + (av[0] ? fmtData(av[0].data) + " · " + fmtNota(av[0].geral) : "—") + "</td></tr>";
+      }).join("") : '<tr><td colspan="11" style="text-align:center;color:var(--suave)">Ninguém do time cadastrado ainda.</td></tr>') +
+      "</tbody></table></div>" +
+      '<p class="nota">Reuniões = reuniões no Deep + com clientes antigos (planilha), as mesmas do Dash Online. Gravações = áudios/vídeos subidos na pasta de gravação do Drive. ' +
+      "Avaliações = docs da pasta AVALIAÇÕES do Drive, pela data em que a avaliação foi feita; cada média usa só as avaliações da pessoa no período. Nota: verde 8 ou mais, amarelo 7 a 7,9, vermelho abaixo de 7. Clique numa pessoa para ver as avaliações dela.</p></div>" +
+      '<div class="secao"><h2 style="margin-bottom:10px">Avaliações do período</h2>' +
+      (doTime.length ? listaAvaliacoes(doTime, (a) => nomePorDeep[a.responsavel] || a.pessoa_pasta) : '<div class="vazio">Nenhuma avaliação feita no período.</div>') + "</div>";
+    ligarPeriodo(() => ir("performance"));
+    $$("tr[data-pessoa]").forEach((tr) => tr.addEventListener("click", () => ir("pessoa", tr.dataset.pessoa)));
+  };
+
   telas.time = async (vivo) => {
     const pr = S.periodo;
     const [perfis, pend, des, reun, rel, sinc, conv] = await Promise.all([
@@ -1000,12 +1080,13 @@
     const x = pp[0];
     if (!x) { ir("time"); return; }
     const semApp = () => [];
-    const [pend, des, reun, rel, grav] = await Promise.all([
+    const [pend, des, reun, rel, grav, avx] = await Promise.all([
       x.nome_deep ? api.listar("pendencias_qualificacao", { igual: { responsavel: x.nome_deep }, ordem: ["entrada", "desc"] }) : [],
       x.nome_deep ? api.listar("desempenho_dia", { igual: { responsavel: x.nome_deep }, desde: { dia: pr.de }, ate: { dia: pr.ate } }) : [],
       soConvite ? semApp() : api.listar("reunioes_anteriores", { igual: { user_id: userId }, ordem: ["data_reuniao", "desc"], limite: 100 }),
       soConvite ? semApp() : api.listar("relatorios_reuniao", { igual: { user_id: userId }, ordem: ["data_reuniao", "desc"], limite: 100 }),
       soConvite ? semApp() : api.listar("gravacoes", { igual: { user_id: userId }, ordem: ["criado_em", "desc"], limite: 50 }),
+      x.nome_deep ? api.listar("avaliacoes", { igual: { responsavel: x.nome_deep }, desde: { data: pr.de }, ate: { data: pr.ate }, ordem: ["data", "desc"] }) : [],
     ]);
     if (!vivo()) return;
     const [qx, meuDeepG] = await Promise.all([qualificacoesDe(pend), deepDe(S.perfil.user_id)]);
@@ -1018,6 +1099,9 @@
       '<div class="secao ficha-topo">' + avatarHtml(x.nome, fotoX, 72) + '<div><h1>' + esc(x.nome) + '</h1><p class="nota">' + esc(x.email) + (x.nome_deep ? " · no Deep: " + esc(x.nome_deep) : " · sem nome do Deep ligado") +
       (soConvite ? " · ainda sem conta no app (" + (x.liberado ? "acesso liberado" : "acesso travado") + ")" : "") + "</p></div></div>" +
       '<div class="secao"><h2 style="margin-bottom:6px">Números de ' + rotuloPeriodo(pr) + "</h2>" + periodoHtml() + (x.nome_deep ? numerosDesempenho(somarDias(des)) : '<div class="vazio">Sem nome do Deep ligado: ajuste em Pessoas e convites.</div>') + "</div>" +
+      secao("Avaliações de atendimento em " + rotuloPeriodo(pr), avx.length, avx.length
+        ? '<p class="nota" style="margin-top:0">Nota média ' + fmtNota(media(avx, "geral")) + " · " + CRITERIOS.map(([k, rot]) => esc(rot) + " " + fmtNota(media(avx, k))).join(" · ") + "</p>" + listaAvaliacoes(avx)
+        : '<div class="vazio">Nenhuma avaliação no período.</div>') +
       secao("Falta qualificar", pend.length, pend.length ? listaPendencias(pend, pend._quals, deepPodeQualificar(meuDeepG)) : '<div class="vazio">Nada pendente.</div>') +
       secao("Reuniões lançadas no app", reun.length, reun.length ? '<ul class="lista">' + reun.map((r) => itemReuniao(r, false)).join("") + "</ul>" : '<div class="vazio">Nenhuma reunião lançada pelo app.</div>') +
       (rel.length ? secao("Relatórios pós-reunião (antigos)", rel.length, '<ul class="lista">' + rel.map((r) => itemRelatorio(r, false)).join("") + "</ul>") : "") +

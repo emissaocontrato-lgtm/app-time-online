@@ -41,6 +41,17 @@
     }
   });
 
+  const avaliacoes = [];
+  ["Especialista Ana", "Especialista Bia", "Especialista Caio", "Especialista Eva"].forEach((resp, k) => {
+    for (let i = 0; i < 3 + k; i++) {
+      const base = 6.2 + ((k * 7 + i * 3) % 25) / 10;
+      const n = (x) => Math.min(10, Math.round((base + x) * 2) / 2);
+      avaliacoes.push({ drive_file_id: "av" + k + i, pessoa_pasta: resp.split(" ")[1].toUpperCase(), responsavel: resp, data: d(1 + i * 4 + k),
+        nome_doc: "Avaliação Comercial — " + resp.split(" ")[1] + " — Cliente " + (i + 1), link: null,
+        geral: n(0), clareza: n(0.5), autoridade: n(0.3), dominio: n(1), estrutura: n(-0.2), conducao: n(-0.6) });
+    }
+  });
+
   const desempenho = [
     ["Especialista Ana", 58, 44, 9, 6, 410, 5, 1, 1850000],
     ["Especialista Bia", 47, 41, 7, 3, 150, 4, 0, 0],
@@ -87,7 +98,7 @@
       desempenho_dia.push({ responsavel: m.responsavel, dia: d(hojeD.getDate() - 1 - i), dados, foto_em: m.foto_em });
     }
   });
-  const T = { perfis, pendencias_qualificacao: pendencias, desempenho, desempenho_dia, qualificacoes: [], deep_logins: [], reunioes_anteriores, relatorios_reuniao, gravacoes, convites, sincronizacoes };
+  const T = { perfis, pendencias_qualificacao: pendencias, desempenho, desempenho_dia, qualificacoes: [], deep_logins: [], avaliacoes, reunioes_anteriores, relatorios_reuniao, gravacoes, convites, sincronizacoes };
   const gerente = eu.papel !== "especialista";
   const visivel = (tab, r) => {
     if (gerente) return true;
