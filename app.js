@@ -191,6 +191,10 @@
   // ---- periodo escolhido (padrao: mes atual). Os numeros vem por DIA (tabela desempenho_dia) e o app soma.
   const ZERO_DES = { leads: 0, qualificados: 0, em_branco: 0, reunioes_deep: 0, reunioes_antigos: 0, minutos_antigos: 0, gravacoes: 0, vendas: 0, vgv: 0 };
   const fmtDia = (iso) => iso.slice(8, 10) + "/" + iso.slice(5, 7) + "/" + iso.slice(0, 4);
+  // Aba Comissoes: TIRADA do app em 04/12/2026 a pedido dela ("vamos trabalhar melhor para
+  // depois disponibilizar"). O codigo e o banco ficam prontos; documentacao em COMISSOES_APP.md.
+  // Para voltar: true aqui + publicar.
+  const COMISSOES_NO_APP = false;
   const INICIO_PERIODO = "2024-01-01"; // igual ao INICIO_NUMEROS da ponte (antes disso nao ha numeros guardados)
   const periodoPadrao = () => { const h = hojeISO(); return { de: h.slice(0, 7) + "-01", ate: h }; };
   function rotuloPeriodo(pr) {
@@ -405,13 +409,14 @@
   const ABAS_GER = [["time", "Time"], ["performance", "Performance"], ["pessoas", "Pessoas e convites"], ["ponte", "Atualizações"]];
   function permitido(t) {
     if (t === "gravacao") return S.especialista;
-    if (t === "conta" || t === "comissoes") return !!S.perfil;
+    if (t === "comissoes") return COMISSOES_NO_APP && !!S.perfil;
+    if (t === "conta") return !!S.perfil;
     if (ABAS_ESP.some(([k]) => k === t)) return S.especialista;
     if (ABAS_GER.some(([k]) => k === t) || t === "pessoa") return S.gerente;
     return false;
   }
   function montarAbas() {
-    const abas = (S.gerente ? ABAS_GER : []).concat(S.especialista ? ABAS_ESP : []).concat([["comissoes", "Comissões"]]);
+    const abas = (S.gerente ? ABAS_GER : []).concat(S.especialista ? ABAS_ESP : []).concat(COMISSOES_NO_APP ? [["comissoes", "Comissões"]] : []);
     const nav = $("#abas");
     nav.innerHTML = abas.map(([k, rot]) => '<button type="button" data-aba="' + k + '">' + rot + (k === "qualificar" ? '<span class="contador" id="cont-qual" hidden></span>' : "") + "</button>").join("");
     nav.hidden = abas.length < 2;
