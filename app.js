@@ -1024,7 +1024,27 @@
   const etiquetaCom = (g) => '<span class="etiqueta ' + GRUPOS_COM[g][1] + '">' + GRUPOS_COM[g][0] + "</span>";
 
   // drill-down dos totais: de quais contratos vem o valor (cada contrato abre as parcelas)
+  // VGV da pessoa por venda (vem do TSE pela ponte): dupla = metade, gerente = venda inteira
+  const ROT_DET = { recebido: "Já recebido", a_receber: "A receber", vgv: "VGV vendido" };
+  const PAPEL_VGV = { corretor: "Sozinho(a) · venda inteira", dupla: "Dupla · metade", gerente: "Gerente · venda inteira" };
+  function vendasVgv(rows) {
+    const m = {};
+    rows.forEach((r) => { const k = (r.venda_id || "") + "|" + (r.contrato || ""); if (!m[k]) m[k] = r; });
+    return Object.values(m);
+  }
+  const somaVgv = (rows) => vendasVgv(rows).reduce((a, r) => a + Number(r.vgv_pessoa || 0), 0);
+  function detalheVgv(rows) {
+    const l = vendasVgv(rows), com = l.filter((r) => r.vgv_pessoa != null).sort((a, b) => b.vgv_pessoa - a.vgv_pessoa), sem = l.filter((r) => r.vgv_pessoa == null);
+    if (!l.length) return '<div class="vazio">Nada aqui.</div>';
+    return '<div class="det-com"><div class="det-titulo">VGV vendido: ' + com.length + " venda(s). Venda em dupla conta metade para cada corretor; como gerente, conta a venda inteira.</div>" +
+      com.map((r) => '<div class="det-parcela" style="padding-left:14px"><span><b>' + esc(r.contrato || r.venda_id || "—") + "</b><small> · venda " + fmtData(r.data_venda) + " · " + (PAPEL_VGV[r.papel_vgv] || "") +
+        (r.papel_vgv === "dupla" ? " de " + fmtMoeda(r.vgv_venda) : "") + "</small></span><span>" + fmtMoeda(r.vgv_pessoa) + "</span></div>").join("") +
+      (sem.length ? '<div class="det-titulo" style="border-top:1px solid var(--linha)">Sem VGV (' + sem.length + "): comissão de outro papel na venda, venda cancelada ou não achada no TSE — " +
+        sem.map((r) => esc(r.contrato || r.venda_id || "—")).join(", ") + "</div>" : "") + "</div>";
+  }
+
   function detalheCom(rows, qual) {
+    if (qual === "vgv") return detalheVgv(rows);
     const doGrupo = rows.filter((r) => (qual === "recebido" ? r.grupo === "recebido" : r.grupo !== "recebido"));
     const porC = {};
     doGrupo.forEach((r) => { const k = r.contrato || r.venda_id || "—"; (porC[k] = porC[k] || []).push(r); });
@@ -1065,20 +1085,22 @@
     const listaVendas = Object.values(vendas).map((v) => {
       const prox = v.filter((r) => r.grupo !== "recebido").sort((a, b) => ((a.mes_pag || "") > (b.mes_pag || "") ? 1 : -1))[0];
       const total = somaCom(v), rec = somaCom(v, "recebido");
-      return { contrato: v[0].contrato || v[0].venda_id, data: v[0].data_venda, total, recebido: rec, falta: total - rec, atrasado: somaCom(v, "atrasado") > 0, prox };
+      return { contrato: v[0].contrato || v[0].venda_id, data: v[0].data_venda, total, recebido: rec, falta: total - rec, atrasado: somaCom(v, "atrasado") > 0, prox,
+        vgv: v[0].vgv_pessoa, papel: v[0].papel_vgv };
     }).sort((a, b) => ((b.data || "") > (a.data || "") ? 1 : -1));
     const abertas = listaVendas.filter((v) => v.falta > 0.004), quitadas = listaVendas.filter((v) => v.falta <= 0.004);
-    const tabelaVendas = (lista) => '<div class="tabela-rolagem"><table><thead><tr><th>Contrato</th><th>Venda</th><th class="num">Comissão total</th><th class="num">Recebido</th><th class="num">Falta receber</th><th class="num">Próxima parcela</th></tr></thead><tbody>' +
+    const tabelaVendas = (lista) => '<div class="tabela-rolagem"><table><thead><tr><th>Contrato</th><th>Venda</th><th class="num">Comissão total</th><th class="num">Recebido</th><th class="num">Falta receber</th><th class="num">Próxima parcela</th><th class="num">VGV (sua parte)</th></tr></thead><tbody>' +
       lista.map((v) => "<tr><td><b>" + esc(v.contrato || "—") + "</b>" + (v.atrasado ? " " + etiquetaCom("atrasado") : "") + "</td><td>" + fmtData(v.data) + '</td><td class="num">' + fmtReais(v.total) +
         '</td><td class="num">' + fmtReais(v.recebido) + '</td><td class="num">' + (v.falta > 0.004 ? "<b>" + fmtReais(v.falta) + "</b>" : "—") +
-        '</td><td class="num">' + (v.prox && v.prox.mes_pag ? nomeMes(v.prox.mes_pag.slice(0, 7)) + " · " + fmtReais(v.prox.valor_parcela) : "—") + "</td></tr>").join("") + "</tbody></table></div>";
+        '</td><td class="num">' + (v.prox && v.prox.mes_pag ? nomeMes(v.prox.mes_pag.slice(0, 7)) + " · " + fmtReais(v.prox.valor_parcela) : "—") +
+        '</td><td class="num">' + (v.vgv != null ? fmtMoeda(v.vgv) + (v.papel === "dupla" ? ' <span class="etiqueta neutra">½ dupla</span>' : v.papel === "gerente" ? ' <span class="etiqueta neutra">gerente</span>' : "") : "—") + "</td></tr>").join("") + "</tbody></table></div>";
 
     conteudo().innerHTML =
       '<div class="secao"><div class="secao-topo"><h1>Comissões' + (souAdm && S.comPessoa !== meu && rows[0] ? " · " + esc(nomeTit(rows[0].nome_planilha)) : "") + "</h1></div>" + seletor + "</div>" +
       (!rows.length ? '<div class="vazio">Nenhuma comissão sua na planilha de controle ainda.</div>' :
       '<div class="secao"><div class="numeros">' +
-        [["recebido", somaCom(rows, "recebido"), "Já recebido"], ["a_receber", somaCom(rows) - somaCom(rows, "recebido"), "A receber"]].map(([k, v, rot]) =>
-          '<button type="button" class="numero' + (S.comDet === k ? " aberto" : "") + '" data-det="' + k + '" aria-expanded="' + (S.comDet === k) + '"><b>' + fmtReais(v) + "</b><span>" + rot +
+        [["recebido", fmtReais(somaCom(rows, "recebido"))], ["a_receber", fmtReais(somaCom(rows) - somaCom(rows, "recebido"))], ["vgv", fmtMoeda(somaVgv(rows))]].map(([k, v]) =>
+          '<button type="button" class="numero' + (S.comDet === k ? " aberto" : "") + '" data-det="' + k + '" aria-expanded="' + (S.comDet === k) + '"><b>' + v + "</b><span>" + ROT_DET[k] +
           " · " + (S.comDet === k ? "fechar" : "ver contratos") + "</span></button>").join("") +
       '</div><div id="c-det">' + (S.comDet ? detalheCom(rows, S.comDet) : "") + "</div></div>" +
       '<div class="secao"><h2 style="margin-bottom:10px">Próximos pagamentos</h2>' +
@@ -1096,7 +1118,7 @@
         : '<div class="vazio">Nenhum pagamento recebido ainda.</div>') + "</div>" +
       (quitadas.length ? '<div class="secao"><details><summary>Vendas já quitadas (' + quitadas.length + ")</summary>" + tabelaVendas(quitadas) + "</details></div>" : "") +
       '<p class="nota">Vem da planilha de controle de comissões (atualiza de hora em hora). Recebido = marcado como pago na planilha. ' +
-      "A receber = todo o resto, conforme o parcelamento (inclui liberado e o que é fora do TS); parcela com a etiqueta Atrasado = cliente inadimplente, a comissão sai quando ele pagar. Descontos não aparecem aqui. Dúvidas sobre valores: fale com o administrativo.</p>");
+      "A receber = todo o resto, conforme o parcelamento (inclui liberado e o que é fora do TS); parcela com a etiqueta Atrasado = cliente inadimplente, a comissão sai quando ele pagar. Descontos não aparecem aqui. VGV vendido = valor das vendas ativas no TSE em que você foi corretor(a): venda em dupla conta metade para cada; como gerente, conta a venda inteira. Dúvidas sobre valores: fale com o administrativo.</p>");
     const sel = $("#c-pessoa");
     if (sel) sel.addEventListener("change", () => { S.comPessoa = sel.value; S.comDet = null; ir("comissoes"); });
     $$("[data-det]").forEach((b) => b.addEventListener("click", () => {
@@ -1104,7 +1126,7 @@
       $$("[data-det]").forEach((x) => {
         const on = x.dataset.det === S.comDet;
         x.classList.toggle("aberto", on); x.setAttribute("aria-expanded", on);
-        x.querySelector("span").textContent = (x.dataset.det === "recebido" ? "Já recebido" : "A receber") + " · " + (on ? "fechar" : "ver contratos");
+        x.querySelector("span").textContent = ROT_DET[x.dataset.det] + " · " + (on ? "fechar" : "ver contratos");
       });
       $("#c-det").innerHTML = S.comDet ? detalheCom(rows, S.comDet) : "";
       if (S.comDet) $("#c-det").scrollIntoView({ behavior: "smooth", block: "nearest" });

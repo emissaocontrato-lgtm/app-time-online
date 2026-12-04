@@ -64,7 +64,8 @@
         const grupo = m < 0 ? "recebido" : m === 0 ? "a_receber" : (v === 2 && i === 4 && k % 2 === 0) ? "atrasado" : "a_receber";
         comissoes.push({ linha: lin++, email: pf.email, nome_planilha: pf.nome.toUpperCase(), venda_id: String(1100 + k * 10 + v), contrato: "B-3" + k + v + "-" + (1100 + k * 10 + v),
           data_venda: fimMes(ini - 1).slice(0, 8) + "12", valor_total: total, valor_parcela: total / 5, mes_pag: fimMes(m),
-          status: { recebido: "PAGO", liberado: "LIBERADO - TS", a_receber: "À Pagar", atrasado: "À Pagar Inadimplente" }[grupo], grupo });
+          status: { recebido: "PAGO", liberado: "LIBERADO - TS", a_receber: "À Pagar", atrasado: "À Pagar Inadimplente" }[grupo], grupo,
+          vgv_venda: 1000000 + v * 250000, vgv_pessoa: v === 1 ? (1000000 + v * 250000) / 2 : 1000000 + v * 250000, papel_vgv: pf.papel === "admin" ? "gerente" : v === 1 ? "dupla" : "corretor" });
       }
     }
   });
