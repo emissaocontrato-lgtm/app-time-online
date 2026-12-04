@@ -669,23 +669,25 @@
   };
 
   // --- Reunioes (resumo vai para o Deep; periodo anterior vai tambem para a planilha) ---
-  // Periodo anterior = o lead entrou numa semana (seg-dom) anterior a da reuniao.
-  // Se entrou na mesma semana, o Deep ja conta a reuniao: vai so a nota.
+  // Periodo anterior = o lead entrou numa semana (seg-dom) anterior a semana em que a
+  // reuniao e LANCADA (regra dela, 04/12/2026). Lead desta semana: o Deep ja conta, vai so a nota.
   // A ponte usa a MESMA regra (ponte_app_online.periodo_anterior).
   function segundaDaSemana(iso) {
     const d = new Date(iso + "T12:00:00");
     d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
     return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate());
   }
-  const periodoAnterior = (entrada, reuniao) => !!entrada && !!reuniao && entrada < segundaDaSemana(reuniao);
+  const diaLocal = (ts) => { const d = ts ? new Date(ts) : new Date(); return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()); };
+  // lancadaEm: timestamp de quando foi lancada (criado_em); vazio = agora
+  const periodoAnterior = (entrada, lancadaEm) => !!entrada && entrada < segundaDaSemana(diaLocal(lancadaEm));
 
   telas.reunioes = async (vivo) => {
     const hoje = hojeISO();
     conteudo().innerHTML =
       '<div class="secao"><h1>Reuniões</h1>' +
       '<p class="nota">Lance cada reunião feita, com o resumo do que foi tratado. O resumo vira uma nota no card do lead no Deep. ' +
-      'No Deep, o lead é movido para "Reunião realizada". Semana = segunda a domingo: se o lead entrou numa semana anterior à da reunião, ' +
-      'ela também vai para a planilha "Reunião de Períodos Anteriores".</p></div>' +
+      'No Deep, o lead é movido para "Reunião realizada". Semana = segunda a domingo: se o lead entrou antes desta semana, ' +
+      'a reunião também vai para a planilha "Reunião de Períodos Anteriores".</p></div>' +
       '<form class="cartao secao" id="f-reu" novalidate><div class="campos">' +
       '<div class="campo largo"><label for="r-nome">Nome completo do cliente</label><input id="r-nome" required maxlength="120" autocomplete="off"></div>' +
       '<div class="campo"><label for="r-tel">Telefone com DDD</label><input id="r-tel" type="tel" inputmode="tel" maxlength="30" autocomplete="off" placeholder="(51) 99999-9999"><small>Igual ao cadastrado no Deep: é assim que achamos o card.</small></div>' +
@@ -701,7 +703,7 @@
     const destino = () => {
       const e = $("#r-entrada").value, d = $("#r-data").value, el = $("#r-destino");
       el.hidden = !(e && d && e <= d);
-      el.innerHTML = periodoAnterior(e, d)
+      el.innerHTML = periodoAnterior(e)
         ? "Lead de semana anterior: vai para a <b>planilha de períodos anteriores</b>; no <b>Deep</b>, o lead é movido para <b>Reunião realizada</b> e o resumo vira nota no card."
         : "Lead desta semana: no <b>Deep</b>, o lead é movido para <b>Reunião realizada</b> e o resumo vira nota no card.";
     };
@@ -736,7 +738,7 @@
           await api.inserir("reunioes_anteriores", obj);
           $("#f-reu").reset(); $("#r-data").value = hojeISO(); $("#r-cont").textContent = "0 / 3000"; $("#r-destino").hidden = true;
           msgEm(box, "", "");
-          aviso(periodoAnterior(obj.data_entrada_lead, obj.data_reuniao)
+          aviso(periodoAnterior(obj.data_entrada_lead)
             ? "Reunião lançada. Em instantes vai para a planilha e, no Deep, o lead vai para Reunião realizada."
             : "Reunião lançada. Em instantes, no Deep, o lead vai para Reunião realizada.");
           carregarReunioes(vivo);
@@ -747,7 +749,7 @@
   };
 
   function itemReuniao(r, podeApagar) {
-    const ant = periodoAnterior(r.data_entrada_lead, r.data_reuniao);
+    const ant = periodoAnterior(r.data_entrada_lead, r.criado_em);
     const planilha = r.status === "fora" || !ant ? '<span class="etiqueta neutra">Lead da semana (só Deep)</span>'
       : r.status === "enviado" ? '<span class="etiqueta enviado">Na planilha</span>'
       : r.status === "erro" ? '<span class="etiqueta erro">Erro na planilha</span>'
