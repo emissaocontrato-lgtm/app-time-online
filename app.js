@@ -66,6 +66,7 @@
     planilha_reunioes: "Reuniões de período anterior → planilha",
     notas_deep: "Resumos e feedbacks → Deep",
     logins_deep: "Logins do Deep (conferência)",
+    comissoes: "Comissões (planilha de controle)",
     avaliacoes: "Avaliações de atendimento (Drive)",
     qualificacoes_deep: "Qualificações → Deep",
     pendencias_qualificacao: "Falta qualificar (Deep)",
@@ -402,13 +403,13 @@
   const ABAS_GER = [["time", "Time"], ["performance", "Performance"], ["pessoas", "Pessoas e convites"], ["ponte", "Atualizações"]];
   function permitido(t) {
     if (t === "gravacao") return S.especialista;
-    if (t === "conta") return !!S.perfil;
+    if (t === "conta" || t === "comissoes") return !!S.perfil;
     if (ABAS_ESP.some(([k]) => k === t)) return S.especialista;
     if (ABAS_GER.some(([k]) => k === t) || t === "pessoa") return S.gerente;
     return false;
   }
   function montarAbas() {
-    const abas = (S.gerente ? ABAS_GER : []).concat(S.especialista ? ABAS_ESP : []);
+    const abas = (S.gerente ? ABAS_GER : []).concat(S.especialista ? ABAS_ESP : []).concat([["comissoes", "Comissões"]]);
     const nav = $("#abas");
     nav.innerHTML = abas.map(([k, rot]) => '<button type="button" data-aba="' + k + '">' + rot + (k === "qualificar" ? '<span class="contador" id="cont-qual" hidden></span>' : "") + "</button>").join("");
     nav.hidden = abas.length < 2;
@@ -1008,6 +1009,77 @@
       (doTime.length ? listaAvaliacoes(doTime, (a) => nomePorDeep[a.responsavel] || a.pessoa_pasta) : '<div class="vazio">Nenhuma avaliação feita no período.</div>') + "</div>";
     ligarPeriodo(() => ir("performance"));
     $$("tr[data-pessoa]").forEach((tr) => tr.addEventListener("click", () => ir("pessoa", tr.dataset.pessoa)));
+  };
+
+  // --- Comissoes: o que a pessoa ja recebeu e o que ainda vai receber, da aba Controle da
+  // planilha "Controle pagamento de comissoes" (a ponte copia de hora em hora). Cada um ve so
+  // as suas (regra do banco); a adm escolhe a pessoa. Descontos ficam fora (decisao dela).
+  const fmtReais = (v) => Number(v || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+  const GRUPOS_COM = { recebido: ["Recebido", "enviado"], liberado: ["Liberado", "pendente"], a_receber: ["A receber", "neutra"], atrasado: ["Atrasado", "erro"] };
+  const somaCom = (rows, g) => rows.filter((r) => !g || r.grupo === g).reduce((a, r) => a + Number(r.valor_parcela || 0), 0);
+  const etiquetaCom = (g) => '<span class="etiqueta ' + GRUPOS_COM[g][1] + '">' + GRUPOS_COM[g][0] + "</span>";
+
+  telas.comissoes = async (vivo) => {
+    const souAdm = S.perfil.papel === "admin";
+    const todas = await api.listar("comissoes", { ordem: ["mes_pag", "asc"] });
+    if (!vivo()) return;
+    const pessoas = [...new Map(todas.map((r) => [r.email, r.nome_planilha])).entries()].sort((a, b) => a[1].localeCompare(b[1], "pt-BR"));
+    const meu = (S.perfil.email || "").toLowerCase();
+    if (!S.comPessoa || !pessoas.some(([e]) => e === S.comPessoa)) S.comPessoa = pessoas.some(([e]) => e === meu) ? meu : (pessoas[0] || [""])[0];
+    const rows = todas.filter((r) => r.email === S.comPessoa);
+    const nomeTit = (n) => String(n || "").toLowerCase().replace(/(^|\s)\S/g, (c) => c.toUpperCase());
+    const seletor = souAdm && pessoas.length > 1
+      ? '<div class="periodo"><select id="c-pessoa" aria-label="Escolher pessoa">' + pessoas.map(([e, n]) => '<option value="' + esc(e) + '"' + (e === S.comPessoa ? " selected" : "") + ">" + esc(nomeTit(n)) + "</option>").join("") + "</select></div>"
+      : "";
+    const mesHoje = hojeISO().slice(0, 7);
+
+    // proximos pagamentos (tudo que nao foi recebido), por mes
+    const porMes = {};
+    rows.filter((r) => r.grupo !== "recebido").forEach((r) => { const m = (r.mes_pag || "").slice(0, 7); (porMes[m] = porMes[m] || []).push(r); });
+    // recebido por mes (mais recente primeiro)
+    const recPorMes = {};
+    rows.filter((r) => r.grupo === "recebido").forEach((r) => { const m = (r.mes_pag || "").slice(0, 7); recPorMes[m] = (recPorMes[m] || 0) + Number(r.valor_parcela || 0); });
+    // por venda: total = soma das parcelas da pessoa naquela venda (mesma base do recebido/falta)
+    const vendas = {};
+    rows.forEach((r) => { const k = (r.venda_id || "") + "|" + (r.contrato || ""); (vendas[k] = vendas[k] || []).push(r); });
+    const listaVendas = Object.values(vendas).map((v) => {
+      const prox = v.filter((r) => r.grupo !== "recebido").sort((a, b) => ((a.mes_pag || "") > (b.mes_pag || "") ? 1 : -1))[0];
+      const total = somaCom(v), rec = somaCom(v, "recebido");
+      return { contrato: v[0].contrato || v[0].venda_id, data: v[0].data_venda, total, recebido: rec, falta: total - rec, atrasado: somaCom(v, "atrasado") > 0, prox };
+    }).sort((a, b) => ((b.data || "") > (a.data || "") ? 1 : -1));
+    const abertas = listaVendas.filter((v) => v.falta > 0.004), quitadas = listaVendas.filter((v) => v.falta <= 0.004);
+    const tabelaVendas = (lista) => '<div class="tabela-rolagem"><table><thead><tr><th>Contrato</th><th>Venda</th><th class="num">Comissão total</th><th class="num">Recebido</th><th class="num">Falta receber</th><th class="num">Próxima parcela</th></tr></thead><tbody>' +
+      lista.map((v) => "<tr><td><b>" + esc(v.contrato || "—") + "</b>" + (v.atrasado ? " " + etiquetaCom("atrasado") : "") + "</td><td>" + fmtData(v.data) + '</td><td class="num">' + fmtReais(v.total) +
+        '</td><td class="num">' + fmtReais(v.recebido) + '</td><td class="num">' + (v.falta > 0.004 ? "<b>" + fmtReais(v.falta) + "</b>" : "—") +
+        '</td><td class="num">' + (v.prox && v.prox.mes_pag ? nomeMes(v.prox.mes_pag.slice(0, 7)) + " · " + fmtReais(v.prox.valor_parcela) : "—") + "</td></tr>").join("") + "</tbody></table></div>";
+
+    conteudo().innerHTML =
+      '<div class="secao"><div class="secao-topo"><h1>Comissões' + (souAdm && S.comPessoa !== meu && rows[0] ? " · " + esc(nomeTit(rows[0].nome_planilha)) : "") + "</h1></div>" + seletor + "</div>" +
+      (!rows.length ? '<div class="vazio">Nenhuma comissão sua na planilha de controle ainda.</div>' :
+      '<div class="secao">' + numeros([
+        [fmtReais(somaCom(rows, "recebido")), "Já recebido"],
+        [fmtReais(somaCom(rows, "liberado")), "Liberado (próximo pagamento)"],
+        [fmtReais(somaCom(rows, "a_receber")), "A receber"],
+        [fmtReais(somaCom(rows, "atrasado")), "Atrasado (cliente não pagou)", { destaque: somaCom(rows, "atrasado") > 0 }],
+      ]) + "</div>" +
+      '<div class="secao"><h2 style="margin-bottom:10px">Próximos pagamentos</h2>' +
+      (Object.keys(porMes).length ? '<div class="tabela-rolagem"><table><thead><tr><th>Mês e parcelas</th><th class="num">Total do mês</th></tr></thead><tbody>' +
+        Object.keys(porMes).sort().map((m) => {
+          const l = porMes[m];
+          return "<tr><td><b>" + (m ? nomeMes(m) : "Sem mês") + "</b>" + (m && m < mesHoje ? '<div class="item-linha">mês já passou</div>' : "") +
+            l.map((r) => '<div class="item-linha">' + esc(r.contrato || r.venda_id || "") + " · " + fmtReais(r.valor_parcela) + " " + etiquetaCom(r.grupo) + "</div>").join("") +
+            '</td><td class="num" style="vertical-align:top"><b>' + fmtReais(somaCom(l)) + "</b></td></tr>";
+        }).join("") + "</tbody></table></div>" : '<div class="vazio">Nada a receber: tudo já foi pago.</div>') + "</div>" +
+      '<div class="secao"><h2 style="margin-bottom:10px">Vendas com parcelas a receber</h2>' + (abertas.length ? tabelaVendas(abertas) : '<div class="vazio">Nenhuma venda com parcela em aberto.</div>') + "</div>" +
+      '<div class="secao"><h2 style="margin-bottom:10px">Recebido mês a mês</h2>' +
+      (Object.keys(recPorMes).length ? '<div class="tabela-rolagem"><table><thead><tr><th>Mês</th><th class="num">Recebido</th></tr></thead><tbody>' +
+        Object.keys(recPorMes).sort().reverse().map((m) => "<tr><td>" + (m ? nomeMes(m) : "Sem mês") + '</td><td class="num">' + fmtReais(recPorMes[m]) + "</td></tr>").join("") + "</tbody></table></div>"
+        : '<div class="vazio">Nenhum pagamento recebido ainda.</div>') + "</div>" +
+      (quitadas.length ? '<div class="secao"><details><summary>Vendas já quitadas (' + quitadas.length + ")</summary>" + tabelaVendas(quitadas) + "</details></div>" : "") +
+      '<p class="nota">Vem da planilha de controle de comissões (atualiza de hora em hora). Recebido = pago. Liberado = liberado no TS para o próximo pagamento. ' +
+      "A receber = à pagar, conforme o parcelamento (inclui o que é fora do TS). Atrasado = cliente inadimplente: a comissão sai quando ele pagar. Descontos não aparecem aqui. Dúvidas sobre valores: fale com o administrativo.</p>");
+    const sel = $("#c-pessoa");
+    if (sel) sel.addEventListener("change", () => { S.comPessoa = sel.value; ir("comissoes"); });
   };
 
   telas.time = async (vivo) => {

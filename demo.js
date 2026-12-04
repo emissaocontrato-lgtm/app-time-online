@@ -52,6 +52,23 @@
     }
   });
 
+  // comissoes de mentira: 3 vendas por pessoa, 5 parcelas mensais cada
+  const comissoes = [];
+  let lin = 2;
+  const fimMes = (k) => { const x = new Date(hoje.getFullYear(), hoje.getMonth() + k + 1, 0); return x.getFullYear() + "-" + String(x.getMonth() + 1).padStart(2, "0") + "-" + String(x.getDate()).padStart(2, "0"); };
+  perfis.forEach((pf, k) => {
+    for (let v = 0; v < 3; v++) {
+      const ini = -6 + v * 3, total = 4000 + 1500 * ((k + v) % 4);
+      for (let i = 0; i < 5; i++) {
+        const m = ini + i;
+        const grupo = m < 0 ? "recebido" : m === 0 ? "liberado" : (v === 2 && i === 4 && k % 2 === 0) ? "atrasado" : "a_receber";
+        comissoes.push({ linha: lin++, email: pf.email, nome_planilha: pf.nome.toUpperCase(), venda_id: String(1100 + k * 10 + v), contrato: "B-3" + k + v + "-" + (1100 + k * 10 + v),
+          data_venda: fimMes(ini - 1).slice(0, 8) + "12", valor_total: total, valor_parcela: total / 5, mes_pag: fimMes(m),
+          status: { recebido: "PAGO", liberado: "LIBERADO - TS", a_receber: "À Pagar", atrasado: "À Pagar Inadimplente" }[grupo], grupo });
+      }
+    }
+  });
+
   const desempenho = [
     ["Especialista Ana", 58, 44, 9, 6, 410, 5, 1, 1850000],
     ["Especialista Bia", 47, 41, 7, 3, 150, 4, 0, 0],
@@ -98,9 +115,10 @@
       desempenho_dia.push({ responsavel: m.responsavel, dia: d(hojeD.getDate() - 1 - i), dados, foto_em: m.foto_em });
     }
   });
-  const T = { perfis, pendencias_qualificacao: pendencias, desempenho, desempenho_dia, qualificacoes: [], deep_logins: [], avaliacoes, reunioes_anteriores, relatorios_reuniao, gravacoes, convites, sincronizacoes };
+  const T = { perfis, pendencias_qualificacao: pendencias, desempenho, desempenho_dia, qualificacoes: [], deep_logins: [], avaliacoes, comissoes, reunioes_anteriores, relatorios_reuniao, gravacoes, convites, sincronizacoes };
   const gerente = eu.papel !== "especialista";
   const visivel = (tab, r) => {
+    if (tab === "comissoes") return eu.papel === "admin" || r.email === eu.email;
     if (gerente) return true;
     if (tab === "perfis") return r.user_id === eu.user_id;
     if (tab === "convites" || tab === "sincronizacoes") return false;
