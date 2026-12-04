@@ -1058,9 +1058,7 @@
       (!rows.length ? '<div class="vazio">Nenhuma comissão sua na planilha de controle ainda.</div>' :
       '<div class="secao">' + numeros([
         [fmtReais(somaCom(rows, "recebido")), "Já recebido"],
-        [fmtReais(somaCom(rows, "liberado")), "Liberado (próximo pagamento)"],
-        [fmtReais(somaCom(rows, "a_receber")), "A receber"],
-        [fmtReais(somaCom(rows, "atrasado")), "Atrasado (cliente não pagou)", { destaque: somaCom(rows, "atrasado") > 0 }],
+        [fmtReais(somaCom(rows) - somaCom(rows, "recebido")), "A receber"],
       ]) + "</div>" +
       '<div class="secao"><h2 style="margin-bottom:10px">Próximos pagamentos</h2>' +
       (Object.keys(porMes).length ? '<div class="tabela-rolagem"><table><thead><tr><th>Mês e parcelas</th><th class="num">Total do mês</th></tr></thead><tbody>' +
@@ -1076,8 +1074,8 @@
         Object.keys(recPorMes).sort().reverse().map((m) => "<tr><td>" + (m ? nomeMes(m) : "Sem mês") + '</td><td class="num">' + fmtReais(recPorMes[m]) + "</td></tr>").join("") + "</tbody></table></div>"
         : '<div class="vazio">Nenhum pagamento recebido ainda.</div>') + "</div>" +
       (quitadas.length ? '<div class="secao"><details><summary>Vendas já quitadas (' + quitadas.length + ")</summary>" + tabelaVendas(quitadas) + "</details></div>" : "") +
-      '<p class="nota">Vem da planilha de controle de comissões (atualiza de hora em hora). Recebido = pago. Liberado = liberado no TS para o próximo pagamento. ' +
-      "A receber = à pagar, conforme o parcelamento (inclui o que é fora do TS). Atrasado = cliente inadimplente: a comissão sai quando ele pagar. Descontos não aparecem aqui. Dúvidas sobre valores: fale com o administrativo.</p>");
+      '<p class="nota">Vem da planilha de controle de comissões (atualiza de hora em hora). Recebido = marcado como pago na planilha. ' +
+      "A receber = todo o resto, conforme o parcelamento (inclui liberado e o que é fora do TS); parcela com a etiqueta Atrasado = cliente inadimplente, a comissão sai quando ele pagar. Descontos não aparecem aqui. Dúvidas sobre valores: fale com o administrativo.</p>");
     const sel = $("#c-pessoa");
     if (sel) sel.addEventListener("change", () => { S.comPessoa = sel.value; ir("comissoes"); });
   };
