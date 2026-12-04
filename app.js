@@ -1019,6 +1019,22 @@
   const somaCom = (rows, g) => rows.filter((r) => !g || r.grupo === g).reduce((a, r) => a + Number(r.valor_parcela || 0), 0);
   const etiquetaCom = (g) => '<span class="etiqueta ' + GRUPOS_COM[g][1] + '">' + GRUPOS_COM[g][0] + "</span>";
 
+  // drill-down dos totais: de quais contratos vem o valor (cada contrato abre as parcelas)
+  function detalheCom(rows, qual) {
+    const doGrupo = rows.filter((r) => (qual === "recebido" ? r.grupo === "recebido" : r.grupo !== "recebido"));
+    const porC = {};
+    doGrupo.forEach((r) => { const k = r.contrato || r.venda_id || "—"; (porC[k] = porC[k] || []).push(r); });
+    const lista = Object.entries(porC).map(([c, l]) => ({ c, l: l.sort((a, b) => ((a.mes_pag || "") > (b.mes_pag || "") ? 1 : -1)), v: somaCom(l) }))
+      .sort((a, b) => b.v - a.v);
+    if (!lista.length) return '<div class="vazio">Nada aqui.</div>';
+    return '<div class="det-com"><div class="det-titulo">' + (qual === "recebido" ? "Já recebido" : "A receber") + ": " + lista.length + " contrato(s) · toque num contrato para ver as parcelas</div>" +
+      lista.map((x) => '<details class="det-contrato"><summary><span><b>' + esc(x.c) + "</b>" +
+        '<small>venda ' + fmtData(x.l[0].data_venda) + " · " + x.l.length + " parcela(s)" + (x.l.some((r) => r.grupo === "atrasado") ? " · " + etiquetaCom("atrasado") : "") + "</small></span>" +
+        "<b>" + fmtReais(x.v) + "</b></summary>" +
+        x.l.map((r) => '<div class="det-parcela"><span>' + (r.mes_pag ? nomeMes(r.mes_pag.slice(0, 7)) : "Sem mês") + ' <small>' + esc(r.status || "") + "</small></span><span>" + fmtReais(r.valor_parcela) + "</span></div>").join("") +
+        "</details>").join("") + "</div>";
+  }
+
   telas.comissoes = async (vivo) => {
     const souAdm = S.perfil.papel === "admin";
     const todas = await api.listar("comissoes", { ordem: ["mes_pag", "asc"] });
@@ -1056,10 +1072,11 @@
     conteudo().innerHTML =
       '<div class="secao"><div class="secao-topo"><h1>Comissões' + (souAdm && S.comPessoa !== meu && rows[0] ? " · " + esc(nomeTit(rows[0].nome_planilha)) : "") + "</h1></div>" + seletor + "</div>" +
       (!rows.length ? '<div class="vazio">Nenhuma comissão sua na planilha de controle ainda.</div>' :
-      '<div class="secao">' + numeros([
-        [fmtReais(somaCom(rows, "recebido")), "Já recebido"],
-        [fmtReais(somaCom(rows) - somaCom(rows, "recebido")), "A receber"],
-      ]) + "</div>" +
+      '<div class="secao"><div class="numeros">' +
+        [["recebido", somaCom(rows, "recebido"), "Já recebido"], ["a_receber", somaCom(rows) - somaCom(rows, "recebido"), "A receber"]].map(([k, v, rot]) =>
+          '<button type="button" class="numero' + (S.comDet === k ? " aberto" : "") + '" data-det="' + k + '" aria-expanded="' + (S.comDet === k) + '"><b>' + fmtReais(v) + "</b><span>" + rot +
+          " · " + (S.comDet === k ? "fechar" : "ver contratos") + "</span></button>").join("") +
+      '</div><div id="c-det">' + (S.comDet ? detalheCom(rows, S.comDet) : "") + "</div></div>" +
       '<div class="secao"><h2 style="margin-bottom:10px">Próximos pagamentos</h2>' +
       (Object.keys(porMes).length ? '<div class="tabela-rolagem"><table><thead><tr><th>Mês e parcelas</th><th class="num">Total do mês</th></tr></thead><tbody>' +
         Object.keys(porMes).sort().map((m) => {
@@ -1077,7 +1094,17 @@
       '<p class="nota">Vem da planilha de controle de comissões (atualiza de hora em hora). Recebido = marcado como pago na planilha. ' +
       "A receber = todo o resto, conforme o parcelamento (inclui liberado e o que é fora do TS); parcela com a etiqueta Atrasado = cliente inadimplente, a comissão sai quando ele pagar. Descontos não aparecem aqui. Dúvidas sobre valores: fale com o administrativo.</p>");
     const sel = $("#c-pessoa");
-    if (sel) sel.addEventListener("change", () => { S.comPessoa = sel.value; ir("comissoes"); });
+    if (sel) sel.addEventListener("change", () => { S.comPessoa = sel.value; S.comDet = null; ir("comissoes"); });
+    $$("[data-det]").forEach((b) => b.addEventListener("click", () => {
+      S.comDet = S.comDet === b.dataset.det ? null : b.dataset.det;
+      $$("[data-det]").forEach((x) => {
+        const on = x.dataset.det === S.comDet;
+        x.classList.toggle("aberto", on); x.setAttribute("aria-expanded", on);
+        x.querySelector("span").textContent = (x.dataset.det === "recebido" ? "Já recebido" : "A receber") + " · " + (on ? "fechar" : "ver contratos");
+      });
+      $("#c-det").innerHTML = S.comDet ? detalheCom(rows, S.comDet) : "";
+      if (S.comDet) $("#c-det").scrollIntoView({ behavior: "smooth", block: "nearest" });
+    }));
   };
 
   telas.time = async (vivo) => {

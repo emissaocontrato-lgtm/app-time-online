@@ -237,3 +237,21 @@ html, body { max-width: 100%; overflow-x: hidden; }
 
 /* ---------- performance ---------- */
 .etiqueta.nota { font-variant-numeric: tabular-nums; min-width: 3.2em; text-align: center; display: inline-block; }
+
+/* ---------- comissoes: drill-down por contrato ---------- */
+.numero.aberto { border-color: var(--marca); box-shadow: 0 0 0 2px var(--marca-claro); }
+.numero span { display: block; }
+.det-com { margin-top: 10px; border: 1px solid var(--linha); border-radius: var(--raio); background: var(--cartao); overflow: hidden; }
+.det-titulo { padding: 10px 14px; font-size: 13px; color: var(--suave); border-bottom: 1px solid var(--linha); }
+.det-contrato { border-bottom: 1px solid var(--linha); }
+.det-contrato:last-child { border-bottom: 0; }
+.det-contrato summary { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 10px 14px; cursor: pointer; list-style: none; }
+.det-contrato summary::-webkit-details-marker { display: none; }
+.det-contrato summary::before { content: "\25B8"; color: var(--suave); margin-right: 2px; }
+.det-contrato[open] summary::before { content: "\25BE"; }
+.det-contrato summary > span { flex: 1; min-width: 0; }
+.det-contrato summary small { display: block; color: var(--suave); font-size: 12px; }
+.det-contrato summary > b { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.det-parcela { display: flex; justify-content: space-between; gap: 10px; padding: 6px 14px 6px 34px; font-size: 14px; font-variant-numeric: tabular-nums; }
+.det-parcela small { color: var(--suave); }
+.det-contrato[open] { background: var(--fundo, transparent); }
