@@ -497,7 +497,7 @@
   function situacaoDeep(d, curto) {
     if (!d) return curto ? '<span class="etiqueta pendente">Deep não ligado</span>' : '<div class="msg info">Ainda não ligada. Ligue para qualificar os leads pelo app: a mudança sai no Deep no seu nome.</div>';
     if (d.status === "ok") return curto ? '<span class="etiqueta enviado">Deep ligado</span>' : '<div class="msg ok">Ligada: no Deep você aparece como <b>' + esc(d.deep_nome || d.deep_email) + "</b> (" + esc(d.deep_email) + ").</div>";
-    if (d.status === "conferindo") return curto ? '<span class="etiqueta neutra">Deep: conferindo</span>' : '<div class="msg info">Login de ' + esc(d.deep_email) + " recebido. O computador da empresa confere em poucos minutos; já dá para qualificar.</div>";
+    if (d.status === "conferindo") return curto ? '<span class="etiqueta neutra">Deep: conferindo</span>' : '<div class="msg info">Login de ' + esc(d.deep_email) + " recebido. O computador da empresa confere em instantes; já dá para qualificar.</div>";
     return curto ? '<span class="etiqueta erro">Deep: login com erro</span>' : '<div class="msg erro">' + esc(d.erro || "O Deep recusou esse login.") + " Ligue de novo com o e-mail e a senha certos.</div>";
   }
   function formDeepHtml(id, emailSugerido) {
@@ -517,7 +517,7 @@
       await ocupado($(".btn", form), async () => {
         try {
           await api.ligarDeep(alvo, email, await cifrarDeep(email, senha, alvo));
-          aviso("Login do Deep salvo. Ele é conferido em poucos minutos.");
+          aviso("Login do Deep salvo. Ele é conferido em instantes.");
           depois();
         } catch (e) { msgEm(box, "erro", esc(traduzErro(e))); }
       });
@@ -608,7 +608,7 @@
             const atual = rows._quals && rows._quals[r.deep_lead_id];
             if (atual && atual.status === "pendente") await api.apagar("qualificacoes", atual.id);
             await api.inserir("qualificacoes", { deep_lead_id: r.deep_lead_id, nome_lead: r.nome_lead, qualidade: b.dataset.qualificar });
-            aviso(nomeQualidade(b.dataset.qualificar) + ". Vai para o Deep em poucos minutos.");
+            aviso(nomeQualidade(b.dataset.qualificar) + ". Vai para o Deep em instantes.");
             recarregar();
           } catch (e) { aviso(traduzErro(e)); }
         });
@@ -652,7 +652,7 @@
     conteudo().innerHTML =
       '<div class="secao"><div class="secao-topo"><h1>Falta qualificar</h1><span class="etiqueta ' + (falta ? "erro" : "enviado") + '">' + fmtNum(falta) + " lead" + (falta === 1 ? "" : "s") + "</span></div>" +
       '<p class="nota">Seus leads deste mês no Deep com a qualificação (Assertiva) em branco' + (foto ? " · conferido " + fmtQuando(foto) : "") +
-      ". Toque no lead para ver os dados, copiar e qualificar aqui mesmo: a qualificação vai para o Deep em poucos minutos, no seu nome.</p></div>" +
+      ". Toque no lead para ver os dados, copiar e qualificar aqui mesmo: a qualificação vai para o Deep em instantes, no seu nome.</p></div>" +
       (rows.length ? '<input class="busca" id="q-busca" type="search" placeholder="Buscar por nome, telefone ou e-mail">' + listaPendencias(rows, quals, deepPodeQualificar(meuDeep)) : '<div class="vazio">Tudo qualificado. 👏</div>');
     ligarQualificar(conteudo(), rows, () => ir("qualificar"));
     const busca = $("#q-busca");
@@ -734,8 +734,8 @@
           $("#f-reu").reset(); $("#r-data").value = hojeISO(); $("#r-cont").textContent = "0 / 3000"; $("#r-destino").hidden = true;
           msgEm(box, "", "");
           aviso(periodoAnterior(obj.data_entrada_lead, obj.data_reuniao)
-            ? "Reunião lançada. Em poucos minutos vai para a planilha e, no Deep, o lead vai para Reunião realizada."
-            : "Reunião lançada. Em poucos minutos, no Deep, o lead vai para Reunião realizada.");
+            ? "Reunião lançada. Em instantes vai para a planilha e, no Deep, o lead vai para Reunião realizada."
+            : "Reunião lançada. Em instantes, no Deep, o lead vai para Reunião realizada.");
           carregarReunioes(vivo);
         } catch (e) { msgEm(box, "erro", esc(traduzErro(e))); }
       });
