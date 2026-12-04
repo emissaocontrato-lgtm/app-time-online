@@ -191,6 +191,7 @@
   // ---- periodo escolhido (padrao: mes atual). Os numeros vem por DIA (tabela desempenho_dia) e o app soma.
   const ZERO_DES = { leads: 0, qualificados: 0, em_branco: 0, reunioes_deep: 0, reunioes_antigos: 0, minutos_antigos: 0, gravacoes: 0, vendas: 0, vgv: 0 };
   const fmtDia = (iso) => iso.slice(8, 10) + "/" + iso.slice(5, 7) + "/" + iso.slice(0, 4);
+  const INICIO_PERIODO = "2024-01-01"; // igual ao INICIO_NUMEROS da ponte (antes disso nao ha numeros guardados)
   const periodoPadrao = () => { const h = hojeISO(); return { de: h.slice(0, 7) + "-01", ate: h }; };
   function rotuloPeriodo(pr) {
     const h = hojeISO();
@@ -202,9 +203,9 @@
     const pr = S.periodo, h = hojeISO();
     return '<div class="periodo"><select id="p-rapido" aria-label="Escolher período"><option value="">Período…</option>' +
       '<option value="mes">Este mês</option><option value="mes-ant">Mês passado</option><option value="7">Últimos 7 dias</option>' +
-      '<option value="30">Últimos 30 dias</option><option value="ano">Este ano</option></select>' +
-      '<input type="date" id="p-de" aria-label="De" value="' + pr.de + '" min="2026-01-01" max="' + h + '">' +
-      '<span>até</span><input type="date" id="p-ate" aria-label="Até" value="' + pr.ate + '" min="2026-01-01" max="' + h + '"></div>';
+      '<option value="30">Últimos 30 dias</option><option value="ano">Este ano</option><option value="ano-ant">Ano passado</option></select>' +
+      '<input type="date" id="p-de" aria-label="De" value="' + pr.de + '" min="' + INICIO_PERIODO + '" max="' + h + '">' +
+      '<span>até</span><input type="date" id="p-ate" aria-label="Até" value="' + pr.ate + '" min="' + INICIO_PERIODO + '" max="' + h + '"></div>';
   }
   function ligarPeriodo(recarregar) {
     const aplicar = (de, ate) => {
@@ -220,6 +221,7 @@
       else if (v === "mes-ant") { const ym = isoD(new Date(d.getFullYear(), d.getMonth() - 1, 1)).slice(0, 7); aplicar(ym + "-01", fimDoMes(ym)); }
       else if (v === "7" || v === "30") { const a = new Date(d); a.setDate(a.getDate() - (Number(v) - 1)); aplicar(isoD(a), h); }
       else if (v === "ano") aplicar(h.slice(0, 4) + "-01-01", h);
+      else if (v === "ano-ant") { const y = Number(h.slice(0, 4)) - 1; aplicar(y + "-01-01", y + "-12-31"); }
     });
     $("#p-de").addEventListener("change", (e) => aplicar(e.target.value, $("#p-ate").value));
     $("#p-ate").addEventListener("change", (e) => aplicar($("#p-de").value, e.target.value));
