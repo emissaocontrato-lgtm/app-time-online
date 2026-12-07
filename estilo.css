@@ -255,3 +255,45 @@ html, body { max-width: 100%; overflow-x: hidden; }
 .det-parcela { display: flex; justify-content: space-between; gap: 10px; padding: 6px 14px 6px 34px; font-size: 14px; font-variant-numeric: tabular-nums; }
 .det-parcela small { color: var(--suave); }
 .det-contrato[open] { background: var(--fundo, transparent); }
+
+/* ---------- tabela de vendas: livro ---------- */
+.tab-arquivos { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.tab-filtros { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
+.chip { border: 1px solid var(--linha); background: var(--cartao); color: var(--texto); border-radius: 999px; padding: 6px 12px; font: inherit; font-size: 14px; cursor: pointer; }
+.chip.ativo { background: var(--marca); border-color: var(--marca); color: #fff; }
+.livro-caixa { position: relative; display: flex; align-items: center; gap: 6px; }
+.livro { flex: 1; min-width: 0; display: flex; overflow-x: auto; scroll-snap-type: x mandatory; scroll-behavior: smooth; -webkit-overflow-scrolling: touch;
+  scrollbar-width: none; border-radius: var(--raio); outline: none; }
+.livro::-webkit-scrollbar { display: none; }
+.pagina { flex: 0 0 100%; scroll-snap-align: center; scroll-snap-stop: always; box-sizing: border-box; background: var(--cartao); border: 1px solid var(--linha);
+  border-radius: var(--raio); padding: 16px; display: flex; flex-direction: column; gap: 12px; min-height: 520px; position: relative;
+  box-shadow: inset 6px 0 10px -8px rgba(0,0,0,.25); }
+.livro-seta { flex: 0 0 auto; width: 36px; height: 36px; border-radius: 50%; border: 1px solid var(--linha); background: var(--cartao); color: var(--texto); font-size: 22px; line-height: 1; cursor: pointer; }
+@media (max-width: 600px) { .livro-seta { display: none; } }
+.pag-topo { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+.pag-topo h2 { font-size: 26px; margin: 0; letter-spacing: .5px; }
+.pag-topo small { color: var(--suave); }
+.pag-tags { display: flex; flex-wrap: wrap; gap: 4px; justify-content: flex-end; }
+.planta { display: block; background: #fff; border: 1px solid var(--linha); border-radius: 10px; overflow: hidden; text-align: center; position: relative; }
+.planta img { width: 100%; max-height: 340px; object-fit: contain; display: block; }
+.planta span { position: absolute; right: 8px; bottom: 6px; font-size: 11px; color: #555; background: rgba(255,255,255,.85); padding: 2px 6px; border-radius: 6px; }
+.planta.vazia { padding: 40px 10px; color: var(--suave); background: var(--fundo); }
+.pag-ficha, .pag-cond { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.pag-ficha div, .pag-cond div { background: var(--fundo); border-radius: 8px; padding: 8px; }
+.pag-ficha span, .pag-cond span, .pag-preco span, .pag-fracoes > span { display: block; font-size: 12px; color: var(--suave); }
+.pag-ficha b, .pag-cond b { font-variant-numeric: tabular-nums; font-size: 14px; }
+.pag-preco { border-top: 1px solid var(--linha); padding-top: 10px; }
+.pag-preco b { font-size: 28px; color: var(--marca); font-variant-numeric: tabular-nums; }
+.pag-fracoes > div { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0; }
+.pag-fracoes small { color: var(--suave); }
+.fracao { background: var(--ok-fundo); color: var(--ok); border-radius: 999px; padding: 4px 10px; font-weight: 600; font-size: 14px; font-variant-numeric: tabular-nums; }
+.pag-rodape { margin-top: auto; text-align: center; font-size: 12px; color: var(--suave); }
+.pagina.capa { justify-content: flex-start; text-align: center; background: linear-gradient(160deg, #1f4e79 0%, #163a5c 100%); color: #fff; border: 0; }
+.pagina.capa h2 { font-size: 30px; margin: 4px 0 0; }
+.capa-marca { letter-spacing: 3px; font-size: 12px; opacity: .85; margin-top: 18px; }
+.capa-mes { font-size: 22px; font-weight: 600; }
+.capa-sub, .capa-nota { opacity: .9; font-size: 14px; }
+.capa-indice { display: flex; flex-direction: column; gap: 10px; text-align: left; background: rgba(255,255,255,.08); border-radius: 10px; padding: 12px; }
+.capa-indice b { display: block; font-size: 13px; text-transform: capitalize; margin-bottom: 4px; opacity: .9; }
+.ir-pag { background: rgba(255,255,255,.15); border: 1px solid rgba(255,255,255,.3); color: #fff; border-radius: 8px; padding: 5px 9px; margin: 0 6px 6px 0; font: inherit; font-size: 13px; cursor: pointer; }
+.pagina.capa .pag-rodape { color: rgba(255,255,255,.75); }

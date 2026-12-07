@@ -67,6 +67,7 @@
     notas_deep: "Resumos e feedbacks → Deep",
     logins_deep: "Logins do Deep (conferência)",
     comissoes: "Comissões (planilha de controle)",
+    tabela_vendas: "Tabela de vendas do mês",
     avaliacoes: "Avaliações de atendimento (Drive)",
     qualificacoes_deep: "Qualificações → Deep",
     pendencias_qualificacao: "Falta qualificar (Deep)",
@@ -101,6 +102,10 @@
       async removerFoto(userId) {
         chk(await sb.storage.from("fotos").remove([userId + ".jpg"]));
         return chk(await sb.rpc("atualizar_minha_foto", { tem: false }));
+      },
+      async urlArquivoTabela(caminho, nome) {
+        const r = chk(await sb.storage.from("tabela").createSignedUrl(caminho, 600, { download: nome }));
+        return r.signedUrl;
       },
       async urlsFotos(ids) {
         if (!ids.length) return {};
@@ -410,13 +415,14 @@
   function permitido(t) {
     if (t === "gravacao") return S.especialista;
     if (t === "comissoes") return COMISSOES_NO_APP && !!S.perfil;
+    if (t === "tabela") return !!S.perfil;
     if (t === "conta") return !!S.perfil;
     if (ABAS_ESP.some(([k]) => k === t)) return S.especialista;
     if (ABAS_GER.some(([k]) => k === t) || t === "pessoa") return S.gerente;
     return false;
   }
   function montarAbas() {
-    const abas = (S.gerente ? ABAS_GER : []).concat(S.especialista ? ABAS_ESP : []).concat(COMISSOES_NO_APP ? [["comissoes", "Comissões"]] : []);
+    const abas = (S.gerente ? ABAS_GER : []).concat(S.especialista ? ABAS_ESP : []).concat([["tabela", "Tabela"]]).concat(COMISSOES_NO_APP ? [["comissoes", "Comissões"]] : []);
     const nav = $("#abas");
     nav.innerHTML = abas.map(([k, rot]) => '<button type="button" data-aba="' + k + '">' + rot + (k === "qualificar" ? '<span class="contador" id="cont-qual" hidden></span>' : "") + "</button>").join("");
     nav.hidden = abas.length < 2;
@@ -1063,6 +1069,80 @@
         x.l.map((r) => '<div class="det-parcela"><span>' + (r.mes_pag ? nomeMes(r.mes_pag.slice(0, 7)) : "Sem mês") + ' <small>' + esc(r.status || "") + "</small></span><span>" + fmtReais(r.valor_parcela) + "</span></div>").join("") +
         "</details>").join("") + "</div>";
   }
+
+  // --- Tabela de vendas (pedido 07/12/2026): livro da tabela do mes. So as unidades da
+  // tabela do mes (simulador), fracoes livres do TSE, planta; PDF e simuladores para baixar.
+  // A ponte atualiza sozinha quando a pasta do mes muda e de hora em hora (vendas somem).
+  const URL_PLANTAS = "https://emissaocontrato-lgtm.github.io/Painel-comercial/";
+  const ORDEM_MOD = ["INTEGRAL", "13 SEMANAS", "6 SEMANAS", "4 SEMANAS"];
+  const nomeMod = (m) => (m === "INTEGRAL" ? "Integral" : m.toLowerCase());
+  const ARQ_TABELA = [["pdf", "Tabela em PDF"], ["simulador", "Simulador"], ["upgrade", "Simulador de upgrade"]];
+  const m2 = (v) => (v == null ? "—" : Number(v).toLocaleString("pt-BR", { maximumFractionDigits: 2 }) + " m²");
+
+  function paginaUnidade(u, i, total) {
+    const integral = u.modalidade === "INTEGRAL";
+    const fr = u.fracoes || [];
+    const valores = [...new Set(fr.map((f) => f.valor))];
+    return '<article class="pagina" data-pag="' + i + '"><div class="pag-topo"><div><small>Bloco ' + esc(u.bloco) + (u.andar ? " · " + esc(u.andar) : "") + "</small>" +
+      "<h2>" + esc(u.codigo) + '</h2></div><div class="pag-tags"><span class="etiqueta neutra">' + esc(nomeMod(u.modalidade)) + "</span>" +
+      (u.pne ? ' <span class="etiqueta neutra">PNE</span>' : "") + ' <span class="etiqueta enviado">Vista ' + esc(u.vista) + "</span></div></div>" +
+      (u.planta ? '<a class="planta" href="' + URL_PLANTAS + esc(u.planta) + '" target="_blank" rel="noopener" title="Abrir a planta"><img src="' + URL_PLANTAS + esc(u.planta) +
+        '" alt="Planta da ' + esc(u.codigo) + '" loading="lazy"><span>toque para ampliar</span></a>' : '<div class="planta vazia">Planta não disponível</div>') +
+      '<div class="pag-ficha"><div><span>Área coberta</span><b>' + m2(u.area_coberta) + "</b></div><div><span>Terraço</span><b>" + m2(u.terraco) + "</b></div>" +
+      "<div><span>Área total</span><b>" + m2(u.area_total) + "</b></div></div>" +
+      '<div class="pag-preco"><span>' + (integral ? "Preço da unidade inteira" : "Preço por fração (" + esc(nomeMod(u.modalidade)) + ")") + "</span><b>" + fmtMoeda(u.preco) + "</b></div>" +
+      '<div class="pag-cond"><div><span>Entrada 20%</span><b>' + fmtReais(u.entrada) + "</b></div><div><span>4 anuais de</span><b>" + fmtReais(u.anual) + "</b></div>" +
+      "<div><span>60 mensais de</span><b>" + fmtReais(u.mensal) + "</b></div></div>" +
+      '<div class="pag-fracoes"><span>' + (integral ? "Frações da unidade (" + fr.length + ", todas livres)" : "Frações livres (" + fr.length + ")") + "</span><div>" +
+      fr.map((f) => '<span class="fracao">' + f.n + (valores.length > 1 ? " · " + fmtMoeda(f.valor) : "") + "</span>").join("") + "</div>" +
+      (valores.length === 1 ? "<small>" + fmtMoeda(valores[0]) + " cada fração no TSE</small>" : "") + "</div>" +
+      '<div class="pag-rodape">' + (i + 1) + " / " + total + "</div></article>";
+  }
+
+  telas.tabela = async (vivo) => {
+    const rows = await api.listar("tabela_vendas", { igual: { id: "atual" } });
+    if (!vivo()) return;
+    const t = rows[0] && rows[0].dados;
+    if (!t) { conteudo().innerHTML = '<div class="secao"><h1>Tabela de vendas</h1></div><div class="vazio">A tabela do mês ainda não foi carregada.</div>'; return; }
+    const unid = [...t.unidades].sort((a, b) => ORDEM_MOD.indexOf(a.modalidade) - ORDEM_MOD.indexOf(b.modalidade) || a.ordem - b.ordem);
+    const mods = ORDEM_MOD.filter((m) => unid.some((u) => u.modalidade === m));
+    if (S.tabFiltro && S.tabFiltro !== "todas" && !mods.includes(S.tabFiltro)) S.tabFiltro = "todas";
+    const filtro = S.tabFiltro || "todas";
+    const lista = unid.filter((u) => filtro === "todas" || u.modalidade === filtro);
+    const total = lista.length + 1;
+    const capa = '<article class="pagina capa" data-pag="0"><div class="capa-marca">KEMPINSKI · LAJE DE PEDRA</div><h2>Tabela de vendas</h2><div class="capa-mes">' + esc(t.mes) + "</div>" +
+      '<p class="capa-sub">' + lista.length + " unidade(s)" + (filtro !== "todas" ? " · " + esc(nomeMod(filtro)) : "") + " · " + esc(t.condicao || "") + "</p>" +
+      '<div class="capa-indice">' + mods.filter((m) => filtro === "todas" || m === filtro).map((m) => "<div><b>" + esc(nomeMod(m)) + "</b>" +
+        lista.map((u, k) => (u.modalidade === m ? '<button type="button" class="ir-pag" data-ir-pag="' + (k + 1) + '">' + esc(u.codigo) + (u.pne ? " PNE" : "") + "</button>" : "")).join("") + "</div>").join("") + "</div>" +
+      '<p class="capa-nota">Tabela de ' + fmtData(t.data_tabela) + (t.data_atualizacao && t.data_atualizacao !== t.data_tabela ? " · atualizada em " + fmtData(t.data_atualizacao) : "") +
+      '. Frações livres conforme o TSE; vendeu, sai do livro. Arraste para o lado para passar as páginas.</p><div class="pag-rodape">1 / ' + total + "</div></article>";
+
+    conteudo().innerHTML =
+      '<div class="secao"><div class="secao-topo"><h1>Tabela de vendas · ' + esc(t.mes) + "</h1></div>" +
+      '<div class="tab-arquivos">' + ARQ_TABELA.filter(([k]) => t.arquivos && t.arquivos[k] && t.arquivos[k].storage).map(([k, rot]) =>
+        '<button type="button" class="btn secundario" data-arq="' + k + '">⬇ ' + rot + "</button>").join("") + '</div><div id="t-msg"></div>' +
+      '<div class="tab-filtros">' + [["todas", "Todas"]].concat(mods.map((m) => [m, nomeMod(m)])).map(([k, rot]) =>
+        '<button type="button" class="chip' + (k === filtro ? " ativo" : "") + '" data-filtro="' + esc(k) + '">' + esc(rot.charAt(0).toUpperCase() + rot.slice(1)) + "</button>").join("") + "</div></div>" +
+      '<div class="livro-caixa"><button type="button" class="livro-seta" data-seta="-1" aria-label="Página anterior">‹</button>' +
+      '<div class="livro" id="livro" tabindex="0" aria-label="Livro da tabela">' + capa + lista.map((u, k) => paginaUnidade(u, k + 1, total)).join("") + "</div>" +
+      '<button type="button" class="livro-seta" data-seta="1" aria-label="Próxima página">›</button></div>' +
+      '<p class="nota">Valores de tabela do mês, com a condição padrão (entrada 20%, 4 anuais e 60 mensais). Para outras condições use o simulador. Atualiza sozinho quando a tabela ou o simulador do mês são salvos.</p>';
+
+    const livro = $("#livro");
+    const irPag = (n) => livro.scrollTo({ left: n * livro.clientWidth, behavior: "smooth" });
+    const atual = () => Math.round(livro.scrollLeft / Math.max(1, livro.clientWidth));
+    $$("[data-seta]").forEach((b) => b.addEventListener("click", () => irPag(Math.max(0, Math.min(total - 1, atual() + Number(b.dataset.seta))))));
+    $$("[data-ir-pag]").forEach((b) => b.addEventListener("click", () => irPag(Number(b.dataset.irPag))));
+    livro.addEventListener("keydown", (e) => { if (e.key === "ArrowRight") irPag(Math.min(total - 1, atual() + 1)); if (e.key === "ArrowLeft") irPag(Math.max(0, atual() - 1)); });
+    $$("[data-filtro]").forEach((b) => b.addEventListener("click", () => { S.tabFiltro = b.dataset.filtro; ir("tabela"); }));
+    $$("[data-arq]").forEach((b) => b.addEventListener("click", async () => {
+      const a = t.arquivos[b.dataset.arq];
+      try {
+        const url = await api.urlArquivoTabela(a.storage, a.nome);
+        const l = document.createElement("a"); l.href = url; l.download = a.nome; l.rel = "noopener"; document.body.appendChild(l); l.click(); l.remove();
+      } catch (e) { msgEm($("#t-msg"), "erro", "Não consegui baixar agora: " + esc(traduzErro(e))); }
+    }));
+  };
 
   telas.comissoes = async (vivo) => {
     const souAdm = S.perfil.papel === "admin";

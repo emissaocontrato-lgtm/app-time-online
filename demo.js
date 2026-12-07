@@ -70,6 +70,16 @@
     }
   });
 
+  // tabela de vendas de MENTIRA (o demo e publico: nada de preco real aqui)
+  const isoDemo = new Date().toISOString().slice(0, 10);
+  const uDemo = (codigo, mod, preco, fr, planta, area) => ({ codigo, bloco: codigo[0], uh: codigo.slice(1), modalidade: mod, pne: false, ordem: 0,
+    preco, entrada: preco * 0.2, anual: preco * 0.1, mensal: preco * 0.4 / 60, vista: { A: "Praça", B: "Jardim", C: "Vale" }[codigo[0]], andar: codigo[1] + "º andar",
+    area_coberta: area, terraco: 0, area_total: area, fracoes: fr.map((n) => ({ n, valor: mod === "INTEGRAL" ? preco / fr.length : preco })), planta });
+  const tabela_vendas = [{ id: "atual", mes: "Mês de demonstração", dados: { mes: "Mês de demonstração", data_tabela: isoDemo.slice(0, 8) + "01", data_atualizacao: isoDemo,
+    condicao: "Entrada 20% · 4 anuais de 10% · 60 mensais (40%)", arquivos: {},
+    unidades: [uDemo("A999", "INTEGRAL", 10000000, [1, 2, 3, 4], "plantas/planta_009.png", 120), uDemo("C999", "13 SEMANAS", 2000000, [1, 3], "plantas/planta_046.png", 80),
+      uDemo("B999", "6 SEMANAS", 500000, [2, 3, 6], "plantas/planta_024.png", 53)] } }];
+
   const desempenho = [
     ["Especialista Ana", 58, 44, 9, 6, 410, 5, 1, 1850000],
     ["Especialista Bia", 47, 41, 7, 3, 150, 4, 0, 0],
@@ -116,9 +126,10 @@
       desempenho_dia.push({ responsavel: m.responsavel, dia: d(hojeD.getDate() - 1 - i), dados, foto_em: m.foto_em });
     }
   });
-  const T = { perfis, pendencias_qualificacao: pendencias, desempenho, desempenho_dia, qualificacoes: [], deep_logins: [], avaliacoes, comissoes, reunioes_anteriores, relatorios_reuniao, gravacoes, convites, sincronizacoes };
+  const T = { perfis, pendencias_qualificacao: pendencias, desempenho, desempenho_dia, qualificacoes: [], deep_logins: [], avaliacoes, comissoes, tabela_vendas, reunioes_anteriores, relatorios_reuniao, gravacoes, convites, sincronizacoes };
   const gerente = eu.papel !== "especialista";
   const visivel = (tab, r) => {
+    if (tab === "tabela_vendas") return true;
     if (tab === "comissoes") return eu.papel === "admin" || r.email === eu.email;
     if (gerente) return true;
     if (tab === "perfis") return r.user_id === eu.user_id;
@@ -140,6 +151,7 @@
     async meuNome(novo) { eu.nome = novo; return espera(novo); },
     async enviarFoto(userId, blob) { fotosDemo[userId] = URL.createObjectURL(blob); eu.foto_em = new Date().toISOString(); return espera(eu.foto_em); },
     async removerFoto(userId) { delete fotosDemo[userId]; eu.foto_em = null; return espera(null); },
+    async urlArquivoTabela() { throw new Error("No modo demonstração não há arquivo para baixar."); },
     async urlsFotos(ids) { const o = {}; ids.forEach((i) => { if (fotosDemo[i]) o[i] = fotosDemo[i]; }); return espera(o); },
     async sair() { location.href = location.pathname; },
     async listar(tab, o = {}) {
