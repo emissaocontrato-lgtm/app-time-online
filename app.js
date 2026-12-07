@@ -1076,13 +1076,12 @@
   const URL_PLANTAS = "https://emissaocontrato-lgtm.github.io/Painel-comercial/";
   const ORDEM_MOD = ["INTEGRAL", "13 SEMANAS", "6 SEMANAS", "4 SEMANAS"];
   const nomeMod = (m) => (m === "INTEGRAL" ? "Integral" : m.toLowerCase());
-  const ARQ_TABELA = [["pdf", "Tabela em PDF"], ["simulador", "Simulador"], ["upgrade", "Simulador de upgrade"]];
+  const ARQ_TABELA = [["pdf", "Tabela em PDF"], ["simulador", "Simulador"]]; // upgrade fica fora (ela, 07/12/2026)
   const m2 = (v) => (v == null ? "—" : Number(v).toLocaleString("pt-BR", { maximumFractionDigits: 2 }) + " m²");
 
   function paginaUnidade(u, i, total) {
     const integral = u.modalidade === "INTEGRAL";
     const fr = u.fracoes || [];
-    const valores = [...new Set(fr.map((f) => f.valor))];
     return '<article class="pagina" data-pag="' + i + '"><div class="pag-topo"><div><small>Bloco ' + esc(u.bloco) + (u.andar ? " · " + esc(u.andar) : "") + "</small>" +
       "<h2>" + esc(u.codigo) + '</h2></div><div class="pag-tags"><span class="etiqueta neutra">' + esc(nomeMod(u.modalidade)) + "</span>" +
       (u.pne ? ' <span class="etiqueta neutra">PNE</span>' : "") + ' <span class="etiqueta enviado">Vista ' + esc(u.vista) + "</span></div></div>" +
@@ -1094,8 +1093,7 @@
       '<div class="pag-cond"><div><span>Entrada 20%</span><b>' + fmtReais(u.entrada) + "</b></div><div><span>4 anuais de</span><b>" + fmtReais(u.anual) + "</b></div>" +
       "<div><span>60 mensais de</span><b>" + fmtReais(u.mensal) + "</b></div></div>" +
       '<div class="pag-fracoes"><span>' + (integral ? "Frações da unidade (" + fr.length + ", todas livres)" : "Frações livres (" + fr.length + ")") + "</span><div>" +
-      fr.map((f) => '<span class="fracao">' + f.n + (valores.length > 1 ? " · " + fmtMoeda(f.valor) : "") + "</span>").join("") + "</div>" +
-      (valores.length === 1 ? "<small>" + fmtMoeda(valores[0]) + " cada fração no TSE</small>" : "") + "</div>" +
+      fr.map((f) => '<span class="fracao">' + f.n + "</span>").join("") + "</div></div>" +
       '<div class="pag-rodape">' + (i + 1) + " / " + total + "</div></article>";
   }
 
