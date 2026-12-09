@@ -301,3 +301,13 @@ html, body { max-width: 100%; overflow-x: hidden; }
 /* convite para ligar os avisos no celular (Início) */
 .convite-avisos { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; justify-content: space-between; margin: 0 0 16px; }
 .convite-avisos .acoes { display: flex; gap: 10px; align-items: center; }
+
+/* login do Deep: o que fazer quando o Deep recusa (09/12/2026) */
+.ajuda-deep { margin-top: 10px; font-size: 14px; }
+.ajuda-deep ol { margin: 6px 0 0; padding-left: 20px; }
+.ajuda-deep li { margin: 4px 0; }
+.alerta-deep { margin: 8px 0 0; padding: 8px 10px; border-radius: 8px; background: var(--alerta-fundo); color: var(--alerta); font-weight: 600; }
+.form-deep .mostrar-senha { margin-top: 10px; }
+.confirma-deep { align-items: flex-start; color: var(--texto, inherit); font-weight: 600; }
+.confirma-deep input { margin-top: 3px; }
+.caps-aviso { color: var(--alerta); font-weight: 600; }
