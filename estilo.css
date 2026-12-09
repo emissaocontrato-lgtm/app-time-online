@@ -297,3 +297,7 @@ html, body { max-width: 100%; overflow-x: hidden; }
 .capa-indice b { display: block; font-size: 13px; text-transform: capitalize; margin-bottom: 4px; opacity: .9; }
 .ir-pag { background: rgba(255,255,255,.15); border: 1px solid rgba(255,255,255,.3); color: #fff; border-radius: 8px; padding: 5px 9px; margin: 0 6px 6px 0; font: inherit; font-size: 13px; cursor: pointer; }
 .pagina.capa .pag-rodape { color: rgba(255,255,255,.75); }
+
+/* convite para ligar os avisos no celular (Início) */
+.convite-avisos { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; justify-content: space-between; margin: 0 0 16px; }
+.convite-avisos .acoes { display: flex; gap: 10px; align-items: center; }

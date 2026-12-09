@@ -142,6 +142,10 @@
       async gravarConvite(obj) { chk(await sb.from("convites").upsert(obj, { onConflict: "email" })); },
       async ligarDeep(alvo, email, cifrada) { chk(await sb.rpc("ligar_deep", { alvo, email, cifrada })); },
       async desligarDeep(userId) { chk(await sb.from("deep_logins").delete().eq("user_id", userId)); },
+      async ligarAvisos(j, aparelho) {
+        chk(await sb.rpc("ligar_avisos", { ender: j.endpoint, chave: j.keys.p256dh, segredo: j.keys.auth, nome_aparelho: aparelho }));
+      },
+      async desligarAvisos(endpoint) { chk(await sb.from("avisos_celular").delete().eq("endpoint", endpoint)); },
     };
   }
 
@@ -390,6 +394,13 @@
     montarAbas();
     let inicial = S.gerente ? "time" : "inicio";
     try { const t = localStorage.getItem("tela"); if (t && telas[t] && permitido(t)) inicial = t; } catch (e) { /* sem storage */ }
+    // veio de um aviso no celular (?tela=qualificar): abre direto nessa tela
+    const pedida = new URLSearchParams(location.search).get("tela");
+    if (pedida) {
+      const u = new URL(location.href); u.searchParams.delete("tela");
+      history.replaceState(null, "", u.pathname + u.search);
+      if (telas[pedida] && permitido(pedida)) inicial = pedida;
+    }
     ir(inicial);
     if (S.especialista) contarFaltaQualificar();
   }
@@ -490,6 +501,18 @@
       (p.nome_deep ? numerosDesempenho(somarDias(des)) : '<div class="vazio">Seu nome no Deep ainda não foi ligado ao app. Avise a gestão.</div>') +
       '<p class="nota">Falta qualificar é a situação de hoje. Os outros números são do período escolhido.</p></div>';
     ligarPeriodo(() => ir("inicio"));
+    // convite para ligar os avisos (some quando liga, bloqueia ou fecha no X)
+    let fechou = false;
+    try { fechou = localStorage.getItem("aguias_convite_avisos") === "1"; } catch (e) { /* ok */ }
+    if (avisosSuportados() && Notification.permission === "default" && !fechou) {
+      const faixa = document.createElement("div");
+      faixa.className = "msg info convite-avisos";
+      faixa.innerHTML = "<span>🔔 Quer ser avisado(a) no celular quando tiver lead esperando qualificação?</span>" +
+        '<span class="acoes" style="margin-top:0"><button type="button" class="btn pequeno" data-ir="conta">Ativar avisos</button>' +
+        '<button type="button" class="link" aria-label="Fechar">Agora não</button></span>';
+      faixa.querySelector(".link").onclick = () => { faixa.remove(); try { localStorage.setItem("aguias_convite_avisos", "1"); } catch (e) { /* ok */ } };
+      conteudo().insertBefore(faixa, conteudo().children[1] || null);
+    }
   };
 
   // --- Login do Deep de cada pessoa: a qualidade sai no Deep no nome de quem qualificou ---
@@ -1480,10 +1503,87 @@
     return new Promise((ok, falha) => c.toBlob((b) => (b ? ok(b) : falha(new Error("Não consegui carregar a imagem"))), "image/jpeg", 0.85));
   }
 
+  // --- Avisos no celular (09/12/2026): o aparelho se inscreve (Web Push) e a
+  // ponte do PC manda o aviso de manha. No iPhone so funciona com o app instalado.
+  const EH_IOS = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  const INSTALADO = window.matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+  const avisosSuportados = () => "serviceWorker" in navigator && "PushManager" in window && "Notification" in window && !!C.vapidPublica;
+  function chaveVapid() {
+    const b = C.vapidPublica.replace(/-/g, "+").replace(/_/g, "/");
+    const bin = atob(b + "=".repeat((4 - (b.length % 4)) % 4));
+    return Uint8Array.from(bin, (c) => c.charCodeAt(0));
+  }
+  function nomeAparelho() {
+    const ua = navigator.userAgent;
+    return /iphone/i.test(ua) ? "iPhone" : /ipad/i.test(ua) ? "iPad" : /android/i.test(ua) ? "Android" : /windows/i.test(ua) ? "Windows" : /mac/i.test(ua) ? "Mac" : "Outro";
+  }
+  async function inscricaoAtual() {
+    if (!avisosSuportados()) return null;
+    const reg = await navigator.serviceWorker.getRegistration();
+    return reg ? reg.pushManager.getSubscription() : null;
+  }
+  // situacao neste aparelho: "sem-suporte" | "instalar-iphone" | "bloqueado" | "ligado" | "desligado"
+  async function situacaoAvisos() {
+    if (!avisosSuportados()) return EH_IOS && !INSTALADO ? "instalar-iphone" : "sem-suporte";
+    if (Notification.permission === "denied") return "bloqueado";
+    const sub = await inscricaoAtual();
+    if (!sub || Notification.permission !== "granted") return "desligado";
+    // inscrito no aparelho: confere se o banco tem (se a ponte apagou um endereco vencido, liga de novo)
+    try {
+      const rows = await api.listar("avisos_celular", { igual: { endpoint: sub.endpoint } });
+      if (!rows.length) await api.ligarAvisos(sub.toJSON(), nomeAparelho());
+    } catch (e) { /* segue mostrando ligado */ }
+    return "ligado";
+  }
+  async function ativarAvisos() {
+    const perm = await Notification.requestPermission();
+    if (perm !== "granted") throw new Error(perm === "denied" ? "avisos-bloqueados" : "avisos-sem-resposta");
+    const reg = await navigator.serviceWorker.ready;
+    let sub = await reg.pushManager.getSubscription();
+    if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: chaveVapid() });
+    await api.ligarAvisos(sub.toJSON(), nomeAparelho());
+  }
+  async function desativarAvisos() {
+    const sub = await inscricaoAtual();
+    if (!sub) return;
+    try { await api.desligarAvisos(sub.endpoint); } finally { await sub.unsubscribe().catch(() => {}); }
+  }
+  function erroAvisos(e) {
+    const m = (e && e.message) || "";
+    if (m === "avisos-bloqueados") return "O celular bloqueou os avisos do app. Libere em Configurações > Notificações (ou nas configurações do site no navegador) e tente de novo.";
+    if (m === "avisos-sem-resposta") return "Os avisos não foram permitidos. Toque de novo e escolha Permitir.";
+    return traduzErro(e);
+  }
+  function cartaoAvisosHtml(sit) {
+    const oQue = S.especialista
+      ? "De manhã, depois da atualização das 10h, o app avisa quantos leads seus estão esperando qualificação no Deep. Só avisa quando tem algo pendente."
+      : "De manhã, depois da atualização das 10h, o app manda um resumo de quem do time está com lead esperando qualificação.";
+    const corpo = {
+      "sem-suporte": '<div class="msg info">Este navegador não recebe avisos. No Android use o Chrome; no iPhone, o app instalado na tela de início.</div>',
+      "instalar-iphone": '<div class="msg info">No iPhone os avisos só funcionam com o app instalado: no Safari toque em <b>Compartilhar</b> ⬆︎ e em <b>Adicionar à Tela de Início</b>. Depois abra o app pelo ícone da águia e volte aqui.</div>',
+      bloqueado: '<div class="msg erro">O celular bloqueou os avisos do app. Libere em Configurações &gt; Notificações (ou nas configurações do site no navegador) e volte aqui.</div>',
+      ligado: '<p><span class="etiqueta enviado">Avisos ligados neste aparelho</span></p><div class="acoes"><button type="button" class="btn secundario" id="c-avisos-desligar">Desligar avisos</button></div>',
+      desligado: '<div class="acoes"><button type="button" class="btn" id="c-avisos-ligar">Ativar avisos neste aparelho</button></div>',
+    }[sit];
+    return '<div class="cartao secao" id="c-avisos"><h2 style="margin-bottom:12px">Avisos no celular</h2><p class="nota" style="margin-top:0">' + oQue + "</p>" + corpo + '<div id="c-avisos-msg"></div></div>';
+  }
+  function ligarCartaoAvisos(depois) {
+    const box = $("#c-avisos-msg");
+    const lig = $("#c-avisos-ligar"), des = $("#c-avisos-desligar");
+    if (lig) lig.addEventListener("click", () => ocupado(lig, async () => {
+      try { await ativarAvisos(); aviso("Avisos ligados neste aparelho."); depois(); }
+      catch (e) { msgEm(box, "erro", esc(erroAvisos(e))); }
+    }));
+    if (des) des.addEventListener("click", () => ocupado(des, async () => {
+      try { await desativarAvisos(); aviso("Avisos desligados neste aparelho."); depois(); }
+      catch (e) { msgEm(box, "erro", esc(erroAvisos(e))); }
+    }));
+  }
+
   // --- Minha conta: nome que aparece no app e senha ---
   telas.conta = async (vivo) => {
     const p = S.perfil;
-    const meuDeep = await deepDe(p.user_id);
+    const [meuDeep, sitAvisos] = await Promise.all([deepDe(p.user_id), situacaoAvisos().catch(() => "sem-suporte")]);
     if (!vivo()) return;
     const papelTxt = { especialista: "Especialista", gerente: "Gerente", admin: "Administração" };
     conteudo().innerHTML =
@@ -1494,6 +1594,7 @@
       '<input id="c-foto-arq" type="file" accept="image/*" hidden>' +
       (S.fotoUrl ? '<button class="btn secundario" type="button" id="c-foto-tirar">Remover</button>' : "") + "</div></div>" +
       '<p class="nota">Aparece no topo do app e para a gestão. A foto é recortada em quadrado automaticamente.</p><div id="c-foto-msg"></div></div>' +
+      cartaoAvisosHtml(sitAvisos) +
       '<div class="cartao secao" id="c-deep-cartao"><h2 style="margin-bottom:12px">Sua conta do Deep Sales</h2>' + situacaoDeep(meuDeep) +
       formDeepHtml("f-deep", meuDeep ? meuDeep.deep_email : p.email) +
       (meuDeep ? '<div class="acoes"><button type="button" class="btn secundario" id="c-deep-desligar">Desligar do Deep</button></div>' : "") + "</div>" +
@@ -1508,7 +1609,8 @@
       '<div class="secao"><button class="btn secundario" id="c-sair" type="button">Sair do app</button></div>';
     $("#c-sair").addEventListener("click", () => api.sair());
     ligarFormDeep($("#f-deep"), p.user_id, () => ir("conta"));
-    const desl = $("#c-deep-desligar");
+    ligarCartaoAvisos(() => ir("conta"));
+    const desl =$("#c-deep-desligar");
     if (desl) desl.addEventListener("click", async () => {
       if (!confirm("Desligar a sua conta do Deep do app? Você deixa de qualificar por aqui até ligar de novo.")) return;
       try { await api.desligarDeep(p.user_id); aviso("Conta do Deep desligada."); ir("conta"); }

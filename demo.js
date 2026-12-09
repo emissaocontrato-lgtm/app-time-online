@@ -126,7 +126,7 @@
       desempenho_dia.push({ responsavel: m.responsavel, dia: d(hojeD.getDate() - 1 - i), dados, foto_em: m.foto_em });
     }
   });
-  const T = { perfis, pendencias_qualificacao: pendencias, desempenho, desempenho_dia, qualificacoes: [], deep_logins: [], avaliacoes, comissoes, tabela_vendas, reunioes_anteriores, relatorios_reuniao, gravacoes, convites, sincronizacoes };
+  const T = { perfis, pendencias_qualificacao: pendencias, desempenho, desempenho_dia, qualificacoes: [], deep_logins: [], avisos_celular: [], avaliacoes, comissoes, tabela_vendas, reunioes_anteriores, relatorios_reuniao, gravacoes, convites, sincronizacoes };
   const gerente = eu.papel !== "especialista";
   const visivel = (tab, r) => {
     if (tab === "tabela_vendas") return true;
@@ -134,7 +134,7 @@
     if (gerente) return true;
     if (tab === "perfis") return r.user_id === eu.user_id;
     if (tab === "convites" || tab === "sincronizacoes") return false;
-    if (tab === "qualificacoes" || tab === "deep_logins") return r.user_id === eu.user_id;
+    if (tab === "qualificacoes" || tab === "deep_logins" || tab === "avisos_celular") return r.user_id === eu.user_id;
     if (tab === "pendencias_qualificacao" || tab === "desempenho" || tab === "desempenho_dia") return r.responsavel === eu.nome_deep;
     return r.user_id === eu.user_id;
   };
@@ -176,6 +176,12 @@
       return espera(true);
     },
     async desligarDeep(userId) { T.deep_logins = T.deep_logins.filter((r) => r.user_id !== userId); return espera(true); },
+    async ligarAvisos(j, aparelho) {
+      T.avisos_celular = T.avisos_celular.filter((r) => r.endpoint !== j.endpoint);
+      T.avisos_celular.push({ endpoint: j.endpoint, user_id: eu.user_id, p256dh: j.keys.p256dh, auth: j.keys.auth, aparelho, criado_em: new Date().toISOString() });
+      return espera(true);
+    },
+    async desligarAvisos(endpoint) { T.avisos_celular = T.avisos_celular.filter((r) => r.endpoint !== endpoint); return espera(true); },
     async apagar(tab, id) { T[tab] = T[tab].filter((r) => r.id !== id); return espera(true); },
     async atualizar(tab, chave, obj) {
       const [c, v] = Object.entries(chave)[0];
